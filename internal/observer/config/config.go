@@ -131,7 +131,7 @@ type AlertingConfig struct {
 	RCAServiceURL string `koanf:"rca.service.url"`
 	// AIRCAEnabled controls whether AI-powered root cause analysis is enabled.
 	AIRCAEnabled bool `koanf:"ai.rca.enabled"`
-	// ObservabilityNamespace is the Kubernetes namespace where openchoreo-observability-plane is deployed.
+	// ObservabilityNamespace is the Kubernetes namespace where openriti-observability-plane is deployed.
 	// Used for creating/listing PrometheusRule CRs for metric-based alerting.
 	ObservabilityNamespace string `koanf:"observability.namespace"`
 	// AlertStoreBackend controls where fired alert entries are persisted.
@@ -488,7 +488,7 @@ func getDefaults() map[string]interface{} {
 		"alerting": map[string]interface{}{
 			"rca.service.url":              "http://sre-agent:8080",
 			"ai.rca.enabled":               false,
-			"observability.namespace":      "openchoreo-observability-plane",
+			"observability.namespace":      "openriti-observability-plane",
 			"alert.store.backend":          "sqlite",
 			"alert.store.dsn":              "file:/data/alerts.db?_journal=WAL",
 			"alert.suppression.window":     "1h",
