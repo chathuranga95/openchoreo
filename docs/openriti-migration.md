@@ -57,7 +57,7 @@ What else such a release needs is for its own documentation to say:
 | Release | What to do |
 | --- | --- |
 | kgateway | Nothing. Its controller watches every namespace, and the gateways stay where they are. |
-| A community module | Follow its notes for OpenRiti. Module defaults name the plane namespaces, such as the observer's address in `observerUrl` and `alertingWebhookUrl`, and the producers of the audit log in `observability-logs-opensearch`. Modules also query the `openchoreo.dev/` label keys. A module's notes say which values to change and when, or how to install its new version under its new name in the `openriti-*` namespace. |
+| A community module | Follow the `OpenRiti` section of its README. The modules the OpenChoreo installers set up, `observability-logs-opensearch`, `observability-tracing-opensearch`, `observability-metrics-prometheus`, `finops-opencost` and `observability-events-otel-collector`, have one. Their versions that match both the `openriti.dev/` and the `openchoreo.dev/` label keys find what was recorded before, during and after the migration. Module defaults also name the plane namespaces, such as the observer's address and the producers of the audit log. Other modules match only `openchoreo.dev/` keys for now, so they find nothing for a pod that carries only `openriti.dev/` keys, as every pod does after part 3. The steps below say when each module change is due. |
 | Your own | Check its values for a plane namespace. `relocate` lists the workloads and bindings whose specs name the namespace it moves. |
 
 ### The gateways stay
@@ -75,7 +75,8 @@ The network policies of user namespaces admit the gateways' pods by their `syste
 - Build or download `openriti-migrate`: `make go.build.openriti-migrate`. `relocate`, `cleanup` and `rollback` run `helm` 3.14 or later.
 - The commands below reach the control plane through the current kubeconfig context. Pass `--context` to choose another. `relocate`, `register` and `rollback` work on planes in the control plane's cluster only.
 - The workflow plane is not relocated yet. It keeps running in `openchoreo-workflow-plane`, but builds do not run after the control plane moves.
-- Look for workloads that use the address of a platform service, such as an OpenTelemetry collector in `openchoreo-observability-plane`. `relocate` lists the workloads and bindings that name the namespace it moves. Point them at the new namespace: the old services stop once the plane moves, though the old namespace stays while it holds gateways.
+- Look for workloads that use the address of a service in a plane namespace. `relocate` lists the workloads and bindings that name the namespace it moves. The services of an OpenChoreo plane chart, such as the observer's, stop once the plane moves, so point those workloads at the new namespace. The services of releases that stay, such as the OpenTelemetry collector of `observability-tracing-opensearch`, keep working where they are.
+- If `observability-logs-opensearch` collects audit logs, add the OpenRiti API server and observer to its `auditLogs.producers` before step 5, next to the old entries, as the module's `OpenRiti` section says: `api-server` in `openriti-control-plane` and `observer` in `openriti-observability-plane`. Their audit records are then kept from their first start. Module versions that don't match `openriti.dev/` keys yet name a Fluent Bit emitter after each producer, and Fluent Bit does not start with two of the same name, so give the new entries names of their own there, such as `openriti-api` and `openriti-observer`.
 
 Every command takes `--dry-run`.
 
@@ -149,7 +150,12 @@ Every command takes `--dry-run`.
    openriti-migrate register ClusterObservabilityPlane/default --agent-namespace openriti-observability-plane
    ```
 
-   Then follow each module's notes for OpenRiti, such as pointing its `observerUrl` and `alertingWebhookUrl` at `openriti-observability-plane`. Until then, what a module sends to the observer, such as alerts, goes to the stopped old one.
+   Then upgrade the modules, where they are, to their versions that match both label keys, as the `OpenRiti` section of each module's README says:
+
+   - Point the logs, metrics and FinOps modules at the new observer, such as `adapter.observerUrl` and `openSearchSetup.alertingWebhookUrl` of `observability-logs-opensearch`. Until then, what a module sends to the observer, such as alerts, goes to the stopped old one.
+   - Run the scripts of the logs and tracing modules that add the `openriti.dev/` fields to their existing indices.
+
+   Do this before part 2. Moving a binding to the hybrid phase syncs its alert rules again, and these module versions write rules that match both keys. A rule last synced by an older version matches only the `openchoreo.dev/` keys, and stops firing once the pods lose them in part 3.
 
 The OpenRiti API, portal and observer now serve, at the same hostnames and through the same gateways, and deployments go through OpenRiti. Every pod still runs as OpenChoreo applied it; the OpenRiti controller only added its tracking labels, under the `openriti.dev/` keys, to the objects OpenChoreo created.
 
@@ -162,7 +168,7 @@ openriti-migrate rollback --dry-run
 openriti-migrate rollback
 ```
 
-`rollback` stops the OpenRiti control plane and moves each relocated namespace back, the control plane last: it uninstalls the OpenRiti plane release of the new namespace, carries the volumes back to their original claims, removes the network policy `relocate` created, restores the node ports and scales the stopped workloads back up. The releases that stayed in the old namespace were never touched. A release you installed in a new namespace, such as a module's new version, stops `rollback`: uninstall it first, as its documentation says. It then attaches the routes `relocate` detached to their gateways again, points the owner references `copy` moved back at the openchoreo.dev objects, removes the openriti.dev copies, and unfreezes the OpenChoreo control plane. The openriti.dev CRDs stay installed and hold nothing, and the gateways keep the `openriti.dev/` labels `relocate` added, which OpenChoreo ignores.
+`rollback` stops the OpenRiti control plane and moves each relocated namespace back, the control plane last: it uninstalls the OpenRiti plane release of the new namespace, carries the volumes back to their original claims, removes the network policy `relocate` created, restores the node ports and scales the stopped workloads back up. The releases that stayed in the old namespace were never touched. The modules keep the versions you upgraded them to, which work with OpenChoreo too: point the logs, metrics and FinOps modules back at the observer in `openchoreo-observability-plane`. A release you installed in a new namespace, such as a module's new version, stops `rollback`: uninstall it first, as its documentation says. It then attaches the routes `relocate` detached to their gateways again, points the owner references `copy` moved back at the openchoreo.dev objects, removes the openriti.dev copies, and unfreezes the OpenChoreo control plane. The openriti.dev CRDs stay installed and hold nothing, and the gateways keep the `openriti.dev/` labels `relocate` added, which OpenChoreo ignores.
 
 Changes made through OpenRiti since the switch are lost: OpenChoreo goes on from its objects as they were, and `rollback` lists the copies that changed. Objects created through OpenRiti have no OpenChoreo counterpart, so `rollback` stops on them; delete them, or pass `--force` to delete them with the rollback. It also stops on a release whose objects on the plane are not as it renders them in the legacy phase, such as one still moving back; `--force` leaves those for OpenChoreo to apply again. The objects the OpenRiti chart created itself, such as its default roles, are deleted without asking.
 
@@ -217,7 +223,7 @@ There is no way back to OpenChoreo after this part.
 
    `cleanup --planes` with a scope removes only the leftover openchoreo.dev alert rules of the selected bindings that left the legacy phase, and can run during part 2.
 
-2. Drop the `openchoreo.dev/` keys. Do this once nothing reads them any more, such as observability modules, dashboards and alerts that query them. Logs and metrics stored before this step keep the old keys. Set `global.legacyLabelKeys` to `false` in the values files of the control plane, data plane and observability plane releases, and upgrade each:
+2. Drop the `openchoreo.dev/` keys. Do this once everything that reads them also reads the `openriti.dev/` keys: the observability modules at the versions of step 7 of part 1, and your own dashboards and alerts. A module that matches only the `openchoreo.dev/` keys finds nothing for a pod once it rolls in this step. Logs and metrics stored before this step keep the old keys. Set `global.legacyLabelKeys` to `false` in the values files of the control plane, data plane and observability plane releases, and upgrade each:
 
    ```bash
    helm upgrade openriti-control-plane oci://ghcr.io/openriti/helm-charts/openriti-control-plane \
@@ -237,5 +243,6 @@ There is no way back to OpenChoreo after this part.
 - Manifests, GitOps repositories, scripts and CI that write `openchoreo.dev` resources keep working through the API server and `occ`, with a warning. `kubectl apply` goes to the Kubernetes API directly, so move those manifests to `openriti.dev/v1alpha1` and `openriti.dev/` keys.
 - ComponentTypes and Traits that set `openchoreo.dev/` keys keep working: the controllers render those keys by phase as they do their own.
 - Platform pods carry the `openriti.dev/plane` and `openriti.dev/plane-id` labels, next to the `openchoreo.dev/` ones until the last step of part 3.
+- The observability modules stay in `openchoreo-observability-plane`, with their data. To move one into `openriti-observability-plane`, install it there as a new release, as its `OpenRiti` section says. Most need the old release uninstalled first, as both would create the same cluster-wide objects, and the new release starts without the old one's data.
 - The gateways stay in the `openchoreo-*` namespaces, managed by the OpenChoreo releases there, until a later release moves them. Leave those releases installed and do not upgrade them: change a gateway's listeners or certificates on the Gateway itself. The OpenRiti charts route through them with `gateway.parentRef`.
 - Scripts and dashboards that name the `openchoreo-*` namespaces or the `openchoreo-api` service move to the `openriti-*` namespaces and `openriti-api`. External hostnames, such as those of the portal and the API, do not change.
