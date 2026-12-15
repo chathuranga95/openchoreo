@@ -1828,6 +1828,27 @@
           "title": "logsAdapter",
           "type": "object"
         },
+        "metricsAdapter": {
+          "additionalProperties": false,
+          "description": "Configurations for metrics adapter connectivity",
+          "properties": {
+            "timeout": {
+              "default": "30s",
+              "description": "Timeout for metrics adapter requests",
+              "title": "timeout",
+              "type": "string"
+            },
+            "url": {
+              "default": "http://metrics-adapter:9099",
+              "description": "URL of the metrics adapter service",
+              "title": "url",
+              "type": "string"
+            }
+          },
+          "required": [],
+          "title": "metricsAdapter",
+          "type": "object"
+        },
         "nodeSelector": {
           "additionalProperties": {
             "type": "string"

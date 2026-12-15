@@ -49,7 +49,7 @@ While `openriti-migrate` changes what a RenderedRelease applies, it holds the re
 
 `relocate` moves only what the OpenChoreo plane chart owns. Every other release in a plane namespace, such as kgateway, a community module or one of your own, stays in the old namespace untouched, with its data. `relocate` never uninstalls, installs or upgrades it, and `cleanup` keeps a namespace, with its `openchoreo-*` name, while anything else is installed in it. The new plane reaches those releases there:
 
-- The observer finds the module adapters by bare service name. For each adapter that stays, the values `relocate` writes set `observer.logsAdapter.url`, `observer.tracingAdapter.url` or `observer.finOpsAdapter.url` to its address in the old namespace.
+- The observer finds the module adapters by bare service name. For each adapter that stays, the values `relocate` writes set `observer.logsAdapter.url`, `observer.tracingAdapter.url`, `observer.metricsAdapter.url` or `observer.finOpsAdapter.url` to its address in the old namespace.
 - The observability plane chart's network policy admits only pods of its own namespace. The values `relocate` writes add the old namespace to `networkPolicy.additionalIngress`, and `relocate` creates the `openriti-migrate-allow-new-plane` network policy in the old namespace, which admits the pods of the new one.
 
 What else such a release needs is for its own documentation to say:

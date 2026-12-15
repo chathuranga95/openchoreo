@@ -697,6 +697,24 @@ observer:
 
   # @schema
   # type: object
+  # description: Configurations for metrics adapter connectivity
+  # @schema
+  metricsAdapter:
+    # @schema
+    # type: string
+    # description: URL of the metrics adapter service
+    # default: "http://metrics-adapter:9099"
+    # @schema
+    url: "http://metrics-adapter:9099"
+    # @schema
+    # type: string
+    # description: Timeout for metrics adapter requests
+    # default: "30s"
+    # @schema
+    timeout: "30s"
+
+  # @schema
+  # type: object
   # description: Configurations for FinOps adapter connectivity
   # @schema
   finOpsAdapter:

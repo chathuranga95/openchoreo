@@ -329,8 +329,14 @@ func (m *Migrator) writePlaneValues(ctx context.Context, helm helmCLI, rl *reloc
 	return nil
 }
 
-// adapterKeys are the observer's settings for the adapters of the observability modules.
-var adapterKeys = []string{"logsAdapter", "tracingAdapter", "finOpsAdapter"}
+// adapterURLs maps the observer's settings for the adapters of the observability modules to the
+// observer's default URL, which applies when an older chart has no such setting.
+var adapterURLs = map[string]string{
+	"logsAdapter":    "http://logs-adapter:9098",
+	"tracingAdapter": "http://tracing-adapter:9100",
+	"metricsAdapter": "http://metrics-adapter:9099",
+	"finOpsAdapter":  "http://finops-adapter:9101",
+}
 
 // stayingValues points the observer at the adapters that stay in the old namespace, which it
 // finds by bare service name by default, and admits the pods of the old namespace, which call
@@ -340,8 +346,11 @@ func (m *Migrator) stayingValues(ctx context.Context, helm helmCLI, rl *relocati
 	if err != nil {
 		return err
 	}
-	for _, key := range adapterKeys {
+	for key, fallback := range adapterURLs {
 		raw, _ := lookupPath(all, "observer", key, "url").(string)
+		if raw == "" {
+			raw = fallback
+		}
 		u, err := url.Parse(raw)
 		if err != nil || u.Hostname() == "" {
 			continue

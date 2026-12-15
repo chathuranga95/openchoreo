@@ -119,6 +119,7 @@ func TestStayingValues(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(Scheme()).WithObjects(
 		service("logs-adapter", testModule), service("tracing-adapter", testRelease),
+		service("metrics-adapter", "observability-metrics-prometheus"),
 	).Build()
 	m := testMigrator(c)
 	m.opts.Helm = valuesHelm(t, `{"observer":{`+
@@ -132,7 +133,10 @@ func TestStayingValues(t *testing.T) {
 	require.NoError(t, m.stayingValues(context.Background(), m.helm(), rl, values))
 
 	assert.Equal(t, map[string]any{
-		"observer": map[string]any{"logsAdapter": map[string]any{"url": "http://logs-adapter." + testFrom + ":9098"}},
+		"observer": map[string]any{
+			"logsAdapter":    map[string]any{"url": "http://logs-adapter." + testFrom + ":9098"},
+			"metricsAdapter": map[string]any{"url": "http://metrics-adapter." + testFrom + ":9099"},
+		},
 		"networkPolicy": map[string]any{"additionalIngress": []any{
 			"operator rule",
 			map[string]any{"from": []any{map[string]any{

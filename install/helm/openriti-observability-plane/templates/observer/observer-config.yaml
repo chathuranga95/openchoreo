@@ -73,6 +73,10 @@ data:
   TRACING_RAW_QUERY_MAX_CONCURRENT: {{ ternary $rawQuery.maxConcurrent 4 (hasKey $rawQuery "maxConcurrent") | int | quote }}
   TRACING_RAW_QUERY_REQUESTS_PER_MINUTE: {{ $rawQueryRequestsPerMinute | quote }}
   TRACING_RAW_QUERY_BURST: {{ $rawQueryBurst | quote }}
+  {{- /* metricsAdapter may be absent from values reused from an earlier release */}}
+  {{- $metricsAdapter := .Values.observer.metricsAdapter | default dict }}
+  METRICS_ADAPTER_URL: {{ $metricsAdapter.url | default "http://metrics-adapter:9099" | quote }}
+  METRICS_ADAPTER_TIMEOUT: {{ $metricsAdapter.timeout | default "30s" | quote }}
   FINOPS_ADAPTER_URL: {{ .Values.observer.finOpsAdapter.url | default "http://finops-adapter:9101" | quote }}
   FINOPS_ADAPTER_TIMEOUT: {{ .Values.observer.finOpsAdapter.timeout | default "30s" | quote }}
   FINOPS_AGENT_ENABLED: {{ .Values.finOpsAgent.enabled | default false | quote }}
