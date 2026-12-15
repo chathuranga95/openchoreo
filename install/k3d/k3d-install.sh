@@ -525,7 +525,7 @@ EOF
         "$MODULES_HELM_REPO/observability-metrics-prometheus" \
         --namespace "$OBSERVABILITY_NS" --version "$METRICS_PROMETHEUS_VERSION"
     $HELM upgrade --install finops-opencost \
-        oci://ghcr.io/openchoreo/helm-charts/finops-opencost \
+        "$MODULES_HELM_REPO/finops-opencost" \
         --namespace "$OBSERVABILITY_NS" --version "$FINOPS_OPENCOST_VERSION"
 
     # The prometheus-operator, not Helm, creates the metrics module's StatefulSets,
