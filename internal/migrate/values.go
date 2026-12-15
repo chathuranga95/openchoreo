@@ -111,32 +111,6 @@ func (r *renamer) value(v any) any {
 	}
 }
 
-// moduleValues returns the values to install a module release with in its new namespace: the
-// values its operator set, and every chart default that names a relocated namespace. Lists are
-// set whole, since Helm replaces a list rather than merging it.
-func (r *renamer) moduleValues(user, all map[string]any) map[string]any {
-	out, _ := r.value(user).(map[string]any)
-	if out == nil {
-		out = map[string]any{}
-	}
-	r.overlay(out, nil, all)
-	return out
-}
-
-func (r *renamer) overlay(out map[string]any, path []string, v any) {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, val := range t {
-			r.overlay(out, append(append([]string{}, path...), k), val)
-		}
-	case []any, string:
-		renamed := r.value(t)
-		if !equalValues(renamed, t) {
-			setPath(out, path, renamed)
-		}
-	}
-}
-
 func setPath(m map[string]any, path []string, v any) {
 	for i, k := range path {
 		if i == len(path)-1 {
@@ -152,31 +126,15 @@ func setPath(m map[string]any, path []string, v any) {
 	}
 }
 
-func equalValues(a, b any) bool {
-	switch at := a.(type) {
-	case []any:
-		bt, ok := b.([]any)
-		if !ok || len(at) != len(bt) {
-			return false
+// lookupPath returns the value at a path of nested maps, or nil.
+func lookupPath(m map[string]any, path ...string) any {
+	var v any = m
+	for _, k := range path {
+		next, ok := v.(map[string]any)
+		if !ok {
+			return nil
 		}
-		for i := range at {
-			if !equalValues(at[i], bt[i]) {
-				return false
-			}
-		}
-		return true
-	case map[string]any:
-		bt, ok := b.(map[string]any)
-		if !ok || len(at) != len(bt) {
-			return false
-		}
-		for k, v := range at {
-			if !equalValues(v, bt[k]) {
-				return false
-			}
-		}
-		return true
-	default:
-		return a == b
+		v = next[k]
 	}
+	return v
 }

@@ -7,15 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,7 +25,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/yaml"
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
 )
@@ -46,11 +46,10 @@ const (
 	labelComponent       = "app.kubernetes.io/component"
 
 	gatewayCAName = "cluster-gateway-ca"
-	// planConfigMap holds the releases a relocation uninstalled and has yet to install again.
-	planConfigMap = "openriti-migrate-relocation"
-	// rollbackConfigMap holds, in an old plane namespace, the releases a relocation moved out
-	// of it, as they were, for rollback.
-	rollbackConfigMap = "openriti-migrate-rollback"
+	// allowPolicyName is the network policy that admits the pods of a new plane namespace to
+	// the releases that stay in the old one.
+	allowPolicyName    = "openriti-migrate-allow-new-plane"
+	namespaceNameLabel = "kubernetes.io/metadata.name"
 )
 
 const (
@@ -63,21 +62,14 @@ const (
 // Planes are the planes Relocate moves.
 var Planes = []string{planeControl, planeData, planeObservability}
 
-const modulesRepo = "oci://cr.openchoreo.dev/openchoreo/helm-charts"
-
-// DefaultCharts are the references the charts of releases that share a plane namespace are
-// installed from.
-var DefaultCharts = map[string]string{
-	"kgateway-crds":                       "oci://cr.kgateway.dev/kgateway-dev/charts/kgateway-crds",
-	"kgateway":                            "oci://cr.kgateway.dev/kgateway-dev/charts/kgateway",
-	"observability-logs-opensearch":       modulesRepo + "/observability-logs-opensearch",
-	"observability-logs-openobserve":      modulesRepo + "/observability-logs-openobserve",
-	"observability-tracing-opensearch":    modulesRepo + "/observability-tracing-opensearch",
-	"observability-tracing-openobserve":   modulesRepo + "/observability-tracing-openobserve",
-	"observability-metrics-prometheus":    modulesRepo + "/observability-metrics-prometheus",
-	"observability-events-otel-collector": modulesRepo + "/observability-events-otel-collector",
-	"finops-opencost":                     "oci://ghcr.io/openchoreo/helm-charts/finops-opencost",
+// planeChart reports whether chart is a plane chart: an OpenChoreo one with prefix openchoreo-,
+// or an OpenRiti one with prefix openriti-.
+func planeChart(prefix, chart string) bool {
+	return slices.ContainsFunc(Planes, func(p string) bool { return chart == prefix+p })
 }
+
+// planeChartRepo holds the OpenRiti plane charts.
+const planeChartRepo = "oci://ghcr.io/openriti/helm-charts"
 
 // RelocateOptions tunes Relocate.
 type RelocateOptions struct {
@@ -87,12 +79,13 @@ type RelocateOptions struct {
 	From, To string
 	// Release is the name the plane chart is installed under; it defaults to openriti-PLANE.
 	Release string
-	// Charts maps a chart name to the reference its releases are installed from, over DefaultCharts.
-	Charts map[string]string
-	// ValuesOut is the file the plane chart's values are written to.
-	ValuesOut string
+	// ValuesDir holds the values file of the plane chart, in a folder named after the new
+	// namespace. A file that exists is kept.
+	ValuesDir string
 	// Force relocates although the control plane is not frozen.
 	Force bool
+	// Yes runs the steps without asking.
+	Yes bool
 }
 
 func (o *RelocateOptions) defaults() error {
@@ -108,38 +101,22 @@ func (o *RelocateOptions) defaults() error {
 	if o.Release == "" {
 		o.Release = "openriti-" + o.Plane
 	}
-	if o.ValuesOut == "" {
-		o.ValuesOut = o.Release + "-values.yaml"
+	if o.ValuesDir == "" {
+		o.ValuesDir = "openriti-values"
 	}
 	return nil
 }
 
-func (o *RelocateOptions) chart(name string) (string, error) {
-	if ref, ok := o.Charts[name]; ok {
-		return ref, nil
-	}
-	if ref, ok := DefaultCharts[name]; ok {
-		return ref, nil
-	}
-	return "", fmt.Errorf("no reference for chart %s; pass --chart %s=REF", name, name)
-}
-
-// moduleMove is a release of a plane namespace, other than the plane chart, and how it moves.
-type moduleMove struct {
-	Release helmRelease    `json:"release"`
-	Ref     string         `json:"ref"`
-	Values  map[string]any `json:"values"`
-	// Adopt moves a release of cluster-scoped objects only, such as CRDs, without deleting them.
-	Adopt bool `json:"adopt,omitempty"`
-	// Original is the values the operator set on the release, before they were renamed.
-	Original map[string]any `json:"original,omitempty"`
-	// installOnly marks a move a failed run uninstalled already.
-	installOnly bool
+// valuesPath is the values file of a release in the new namespace.
+func (o *RelocateOptions) valuesPath(release string) string {
+	return filepath.Join(o.ValuesDir, o.To, release+".yaml")
 }
 
 // Relocate moves a plane's namespace: it copies the inputs the operator created, carries the
-// volumes and reinstalls the other releases of the namespace, and writes the values to install
-// the OpenRiti plane chart with.
+// volumes of the plane release, and writes the values to install the OpenRiti plane chart with.
+// The other releases of the namespace, such as kgateway, community modules or the operator's
+// own, stay in it untouched: the new plane reaches them there. It lists its steps first, and
+// runs them once the operator confirms.
 func (m *Migrator) Relocate(ctx context.Context, opts RelocateOptions) error {
 	if err := opts.defaults(); err != nil {
 		return err
@@ -152,25 +129,29 @@ func (m *Migrator) Relocate(ctx context.Context, opts RelocateOptions) error {
 	if err != nil {
 		return err
 	}
-	m.printRelocation(rl)
+	m.printf("relocating %s to %s", opts.From, opts.To)
 	if err := m.reportReferences(ctx, opts.From); err != nil {
 		return err
 	}
+	if err := m.writePlaneValues(ctx, helm, rl); err != nil {
+		return err
+	}
+	m.printRelocation(rl, helm)
 	if m.opts.DryRun {
+		m.printf("dry run: nothing changed")
 		return nil
+	}
+	if err := m.review(opts.Yes, "Type yes to run the steps, or no to stop:", nil); err != nil {
+		return err
 	}
 	if err := m.prepareRelocation(ctx, rl); err != nil {
 		return err
 	}
-	if err := m.moveReleases(ctx, helm, rl); err != nil {
+	if err := m.carryVolumes(ctx, rl); err != nil {
 		return err
 	}
-	if rl.plane != nil {
-		if err := m.writePlaneValues(ctx, helm, *rl.plane, rl.moves, opts, opts.ValuesOut); err != nil {
-			return err
-		}
-	}
-	m.printf("next: install the %s chart in %s with the values in %s", opts.Release, opts.To, opts.ValuesOut)
+	m.printf("next: install the %s chart:", opts.Release)
+	m.printf("  %s", shellJoin(m.planeInstall(helm, rl)))
 	if opts.Plane != planeControl {
 		m.printf("then: register the plane's new cluster agent")
 	}
@@ -183,10 +164,13 @@ type relocation struct {
 	// newCP is the relocated control plane namespace.
 	newCP string
 	// moves maps old plane namespaces to new ones, for renaming values.
-	moves   map[string]string
-	plane   *helmRelease
-	modules []moduleMove
-	claims  []corev1.PersistentVolumeClaim
+	moves map[string]string
+	// plane is the old plane release; stays are the other releases of its namespace.
+	plane  *helmRelease
+	stays  []helmRelease
+	claims []corev1.PersistentVolumeClaim
+	// planeFile holds the values to install the OpenRiti plane chart with.
+	planeFile *valuesFile
 }
 
 func (m *Migrator) planRelocation(ctx context.Context, helm helmCLI, opts RelocateOptions) (*relocation, error) {
@@ -207,64 +191,186 @@ func (m *Migrator) planRelocation(ctx context.Context, helm helmCLI, opts Reloca
 		rl.moves[old] = cur
 	}
 	rl.moves[opts.From] = opts.To
-	modules := newRenamer(rl.moves, false)
 
 	releases, err := helm.releases(ctx, opts.From)
 	if err != nil {
 		return nil, err
 	}
-	for _, r := range releases {
-		if r.Chart == "openchoreo-"+opts.Plane {
-			rl.plane = &r
+	for i := range releases {
+		if rl.plane == nil && releases[i].Chart == "openchoreo-"+opts.Plane {
+			rl.plane = &releases[i]
 			continue
 		}
-		mv, err := m.planModuleMove(ctx, helm, &opts, r, modules)
-		if err != nil {
-			return nil, err
-		}
-		rl.modules = append(rl.modules, mv)
+		rl.stays = append(rl.stays, releases[i])
 	}
-	saved, err := m.loadPlan(ctx, opts.To)
-	if err != nil {
+	if rl.plane == nil {
+		return nil, fmt.Errorf("%s holds no release of chart openchoreo-%s", opts.From, opts.Plane)
+	}
+	if rl.claims, err = m.releaseClaims(ctx, opts.From, rl.plane.Name); err != nil {
 		return nil, err
 	}
-	installed, err := helm.releases(ctx, opts.To)
-	if err != nil {
-		return nil, err
-	}
-	named := func(name string) func(helmRelease) bool {
-		return func(r helmRelease) bool { return r.Name == name }
-	}
-	for _, mv := range saved {
-		if !slices.ContainsFunc(releases, named(mv.Release.Name)) && !slices.ContainsFunc(installed, named(mv.Release.Name)) {
-			mv.installOnly = true
-			rl.modules = append(rl.modules, mv)
-		}
-	}
-	claims := &corev1.PersistentVolumeClaimList{}
-	if err := m.cp.List(ctx, claims, client.InNamespace(opts.From)); err != nil {
-		return nil, err
-	}
-	rl.claims = claims.Items
 	return rl, nil
 }
 
-func (m *Migrator) printRelocation(rl *relocation) {
-	m.printf("relocating %s to %s", rl.opts.From, rl.opts.To)
-	for _, mv := range rl.modules {
-		how := "reinstall"
-		switch {
-		case mv.Adopt:
-			how = "adopt"
-		case mv.installOnly:
-			how = "install, uninstalled by an earlier run,"
+// releaseClaims returns the volume claims of a release: its own, and those of the claim
+// templates of its StatefulSets.
+func (m *Migrator) releaseClaims(ctx context.Context, ns, release string) ([]corev1.PersistentVolumeClaim, error) {
+	sets := &appsv1.StatefulSetList{}
+	if err := m.cp.List(ctx, sets, client.InNamespace(ns)); err != nil {
+		return nil, err
+	}
+	var prefixes []string
+	for _, s := range sets.Items {
+		if s.Annotations[helmReleaseName] != release {
+			continue
 		}
-		m.printf("  release %s (%s %s): %s from %s", mv.Release.Name, mv.Release.Chart, mv.Release.Version, how, mv.Ref)
+		for _, t := range s.Spec.VolumeClaimTemplates {
+			prefixes = append(prefixes, t.Name+"-"+s.Name+"-")
+		}
+	}
+	claims := &corev1.PersistentVolumeClaimList{}
+	if err := m.cp.List(ctx, claims, client.InNamespace(ns)); err != nil {
+		return nil, err
+	}
+	var out []corev1.PersistentVolumeClaim
+	for _, c := range claims.Items {
+		fromTemplate := slices.ContainsFunc(prefixes, func(p string) bool {
+			ordinal, ok := strings.CutPrefix(c.Name, p)
+			return ok && ordinal != "" && strings.Trim(ordinal, "0123456789") == ""
+		})
+		if c.Annotations[helmReleaseName] == release || fromTemplate {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (m *Migrator) printRelocation(rl *relocation, helm helmCLI) {
+	if len(rl.stays) > 0 {
+		m.printf("releases that stay in %s, untouched; upgrade or replace them as their own documentation says:", rl.opts.From)
+		for _, r := range rl.stays {
+			m.printf("  %s (chart %s %s)", r.Name, r.Chart, r.Version)
+		}
+	}
+	how := "written now"
+	if !rl.planeFile.written {
+		how = "kept from an earlier run"
+	}
+	m.printf("values file of the plane chart: %s (%s)", rl.planeFile.path, how)
+	m.printf("steps, in this order:")
+	m.printSteps(m.relocationSteps(rl))
+	m.printf("then install the plane chart yourself:")
+	m.printf("  %s", shellJoin(m.planeInstall(helm, rl)))
+}
+
+// relocationSteps lists what prepareRelocation and carryVolumes change.
+func (m *Migrator) relocationSteps(rl *relocation) []step {
+	o, plane := rl.opts, rl.plane.Name
+	steps := []step{{text: fmt.Sprintf("create namespace %s, and copy into it the Secrets, ConfigMaps and ExternalSecrets "+
+		"of %s that no chart, controller or cert-manager manages", o.To, o.From)}}
+	if o.Plane != planeControl {
+		steps = append(steps, step{text: fmt.Sprintf("copy the CA of the cluster gateway from %s", rl.newCP)})
+	}
+	steps = append(steps, step{text: fmt.Sprintf("turn any NodePort Service of release %s into a ClusterIP one", plane)})
+	switch {
+	case o.Plane == planeObservability:
+		steps = append(steps, step{text: fmt.Sprintf("scale every Deployment and StatefulSet of release %s to zero", plane)})
+	case len(rl.claims) > 0:
+		steps = append(steps, step{text: fmt.Sprintf("scale the Deployments and StatefulSets of release %s that mount a carried volume to zero", plane)})
+	}
+	steps = append(steps,
+		step{text: fmt.Sprintf("add the openriti.dev keys of their openchoreo.dev labels to the infrastructure labels of the gateways in %s", o.From)},
+		step{text: fmt.Sprintf("detach the routes of release %s from the gateways in %s, as the OpenRiti chart replaces them", plane, o.From)})
+	if len(rl.stays) > 0 {
+		steps = append(steps, step{text: fmt.Sprintf("create network policy %s in %s, which admits the pods of %s", allowPolicyName, o.From, o.To)})
 	}
 	for i := range rl.claims {
 		c := &rl.claims[i]
-		m.printf("  volume claim %s: carry volume %s as %s", c.Name, c.Spec.VolumeName, carriedClaimName(c, rl.plane))
+		steps = append(steps, step{text: fmt.Sprintf("keep volume %s, and carry its claim %s to %s as %s",
+			c.Spec.VolumeName, c.Name, o.To, carriedClaimName(c, rl.plane))})
 	}
+	return steps
+}
+
+// planeInstall is the command that installs the OpenRiti plane chart.
+func (m *Migrator) planeInstall(helm helmCLI, rl *relocation) []string {
+	return helm.command("install", rl.opts.Release, planeChartRepo+"/"+rl.opts.Release, "--namespace", rl.opts.To,
+		"--values", rl.planeFile.path, "--wait", "--timeout", helm.timeout.String())
+}
+
+// writePlaneValues writes the values the plane release was installed with, renamed for the
+// OpenRiti chart, unless the file exists. The chart writes the openchoreo.dev label keys as
+// well, routes through the gateways that stay, and reaches the releases that stay.
+func (m *Migrator) writePlaneValues(ctx context.Context, helm helmCLI, rl *relocation) error {
+	user, err := helm.values(ctx, *rl.plane, false)
+	if err != nil {
+		return err
+	}
+	values, _ := newRenamer(rl.moves, true).value(user).(map[string]any)
+	if values == nil {
+		values = map[string]any{}
+	}
+	setPath(values, []string{"global", "legacyLabelKeys"}, true)
+	if err := m.gatewayValues(ctx, values, rl.opts.Plane, rl.opts.From); err != nil {
+		return err
+	}
+	if len(rl.stays) > 0 && rl.opts.Plane == planeObservability {
+		if err := m.stayingValues(ctx, helm, rl, values); err != nil {
+			return err
+		}
+	}
+	path := rl.opts.valuesPath(rl.opts.Release)
+	header := fmt.Sprintf("# Values of release %s (chart %s), renamed for the OpenRiti chart.\n", rl.plane.Name, rl.plane.Version)
+	written, err := writeValues(path, header, values)
+	if err != nil {
+		return fmt.Errorf("values of the plane chart: %w", err)
+	}
+	rl.planeFile = &valuesFile{path: path, written: written}
+	return nil
+}
+
+// adapterKeys are the observer's settings for the adapters of the observability modules.
+var adapterKeys = []string{"logsAdapter", "tracingAdapter", "finOpsAdapter"}
+
+// stayingValues points the observer at the adapters that stay in the old namespace, which it
+// finds by bare service name by default, and admits the pods of the old namespace, which call
+// the observer.
+func (m *Migrator) stayingValues(ctx context.Context, helm helmCLI, rl *relocation, values map[string]any) error {
+	all, err := helm.values(ctx, *rl.plane, true)
+	if err != nil {
+		return err
+	}
+	for _, key := range adapterKeys {
+		raw, _ := lookupPath(all, "observer", key, "url").(string)
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			continue
+		}
+		labels := strings.Split(u.Hostname(), ".")
+		if len(labels) > 1 && labels[1] != rl.opts.From {
+			continue
+		}
+		svc := &corev1.Service{}
+		err = m.cp.Get(ctx, client.ObjectKey{Namespace: rl.opts.From, Name: labels[0]}, svc)
+		if apierrors.IsNotFound(err) || (err == nil && svc.Annotations[helmReleaseName] == rl.plane.Name) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("service %s/%s: %w", rl.opts.From, labels[0], err)
+		}
+		host := labels[0] + "." + rl.opts.From
+		if port := u.Port(); port != "" {
+			host += ":" + port
+		}
+		u.Host = host
+		setPath(values, []string{"observer", key, "url"}, u.String())
+	}
+	ingress, _ := lookupPath(values, "networkPolicy", "additionalIngress").([]any)
+	ingress = append(ingress, map[string]any{"from": []any{map[string]any{
+		"namespaceSelector": map[string]any{"matchLabels": map[string]any{namespaceNameLabel: rl.opts.From}},
+	}}})
+	setPath(values, []string{"networkPolicy", "additionalIngress"}, ingress)
+	return nil
 }
 
 // prepareRelocation creates the new namespace with its inputs, stops what must not run while
@@ -281,17 +387,20 @@ func (m *Migrator) prepareRelocation(ctx context.Context, rl *relocation) error 
 			return err
 		}
 	}
-	if err := m.releaseNodePorts(ctx, rl.opts.From); err != nil {
+	if err := m.releaseNodePorts(ctx, rl.opts.From, rl.plane.Name); err != nil {
 		return err
 	}
-	if err := m.stopWorkloads(ctx, rl.opts.From, rl.opts.Plane == planeObservability, rl.claims); err != nil {
+	if err := m.stopWorkloads(ctx, rl.opts.From, rl.plane.Name, rl.opts.Plane == planeObservability, rl.claims); err != nil {
 		return err
 	}
 	if err := m.labelGateways(ctx, rl.opts.From); err != nil {
 		return err
 	}
-	if rl.plane != nil {
-		if err := m.detachReleaseRoutes(ctx, rl.opts.From, rl.plane.Name); err != nil {
+	if err := m.detachReleaseRoutes(ctx, rl.opts.From, rl.plane.Name); err != nil {
+		return err
+	}
+	if len(rl.stays) > 0 {
+		if err := m.admitNewPlane(ctx, rl.opts.From, rl.opts.To); err != nil {
 			return err
 		}
 	}
@@ -300,136 +409,36 @@ func (m *Migrator) prepareRelocation(ctx context.Context, rl *relocation) error 
 			return err
 		}
 	}
-	if err := m.recordRollback(ctx, rl.opts.From, rl.modules); err != nil {
-		return err
-	}
-	return m.savePlan(ctx, rl.opts.To, rl.modules)
+	return nil
 }
 
-// recordRollback keeps, in the old namespace, the releases the relocation moves out of it, as
-// they were. A release recorded by an earlier run keeps its record.
-func (m *Migrator) recordRollback(ctx context.Context, ns string, modules []moduleMove) error {
-	recorded, err := m.loadMoves(ctx, ns, rollbackConfigMap)
-	if err != nil {
-		return err
+// admitNewPlane lets the pods of the new namespace reach the releases that stay in the old one,
+// whose network policies may admit only pods of their own namespace.
+func (m *Migrator) admitNewPlane(ctx context.Context, from, to string) error {
+	policy := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: allowPolicyName, Labels: map[string]string{labelManagedBy: FieldManager}},
+		Spec: networkingv1.NetworkPolicySpec{
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+			Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{
+				NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{namespaceNameLabel: to}},
+			}}}},
+		},
 	}
-	for _, mv := range modules {
-		if mv.installOnly || slices.ContainsFunc(recorded, func(r moduleMove) bool { return r.Release.Name == mv.Release.Name }) {
-			continue
-		}
-		recorded = append(recorded, mv)
+	m.printf("admitting the pods of %s to %s with network policy %s", to, from, allowPolicyName)
+	if err := m.cp.Create(ctx, policy, client.FieldOwner(FieldManager)); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("network policy %s/%s: %w", from, allowPolicyName, err)
 	}
-	return m.saveMoves(ctx, ns, rollbackConfigMap, recorded)
+	return nil
 }
 
-// moveReleases adopts or uninstalls the other releases, carries the volumes, and installs the
-// uninstalled releases in the new namespace.
-func (m *Migrator) moveReleases(ctx context.Context, helm helmCLI, rl *relocation) error {
-	for _, mv := range rl.modules {
-		switch {
-		case mv.Adopt:
-			if err := m.adoptRelease(ctx, helm, mv, rl.opts.To); err != nil {
-				return err
-			}
-		case !mv.installOnly:
-			m.printf("uninstalling release %s from %s", mv.Release.Name, rl.opts.From)
-			if err := helm.uninstall(ctx, mv.Release); err != nil {
-				return err
-			}
-		}
-	}
+// carryVolumes carries the volumes of the plane release to the new namespace.
+func (m *Migrator) carryVolumes(ctx context.Context, rl *relocation) error {
 	for i := range rl.claims {
 		if err := m.carryClaim(ctx, &rl.claims[i], rl.opts, rl.plane); err != nil {
 			return err
 		}
 	}
-	if err := m.bindPendingClaims(ctx, rl.opts.From, rl.opts.To); err != nil {
-		return err
-	}
-	for _, mv := range rl.modules {
-		if mv.Adopt {
-			continue
-		}
-		m.printf("installing release %s (%s %s) in %s", mv.Release.Name, mv.Release.Chart, mv.Release.Version, rl.opts.To)
-		if err := helm.install(ctx, mv.Release.Name, mv.Ref, mv.Release.Version, rl.opts.To, mv.Values); err != nil {
-			return err
-		}
-	}
-	if slices.ContainsFunc(rl.modules, func(mv moduleMove) bool { return mv.Release.Chart == "kgateway" }) {
-		if err := m.restartGatewayProxies(ctx, nil); err != nil {
-			return err
-		}
-	}
-	if err := m.reportUnroutedReleases(ctx, rl.opts.From, rl.opts.To); err != nil {
-		return err
-	}
-	err := m.cp.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: rl.opts.To, Name: planConfigMap}})
-	return client.IgnoreNotFound(err)
-}
-
-// restartGatewayProxies rolls the gateway proxies kgateway runs. A proxy reads the address of
-// kgateway only when it starts, so without a restart it keeps serving the routes and endpoints
-// it had when kgateway moved.
-func (m *Migrator) restartGatewayProxies(ctx context.Context, skip map[string]bool) error {
-	list := &appsv1.DeploymentList{}
-	if err := m.cp.List(ctx, list, client.MatchingLabels{labelManagedBy: "kgateway"}); err != nil {
-		return err
-	}
-	proxies := slices.DeleteFunc(list.Items, func(d appsv1.Deployment) bool { return skip[d.Namespace] })
-	now := time.Now().Format(time.RFC3339)
-	for i := range proxies {
-		d := &proxies[i]
-		m.printf("restarting gateway proxy %s/%s", d.Namespace, d.Name)
-		patch := client.MergeFrom(d.DeepCopy())
-		if d.Spec.Template.Annotations == nil {
-			d.Spec.Template.Annotations = map[string]string{}
-		}
-		d.Spec.Template.Annotations["kubectl.kubernetes.io/restartedAt"] = now
-		if err := m.cp.Patch(ctx, d, patch, client.FieldOwner(FieldManager)); err != nil {
-			return fmt.Errorf("restart gateway proxy %s/%s: %w", d.Namespace, d.Name, err)
-		}
-	}
-	for i := range proxies {
-		if err := m.waitRolledOut(ctx, &proxies[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (m *Migrator) planModuleMove(ctx context.Context, helm helmCLI, opts *RelocateOptions, r helmRelease, rn *renamer) (moduleMove, error) {
-	mv := moduleMove{Release: r}
-	var err error
-	if mv.Ref, err = opts.chart(r.Chart); err != nil {
-		return mv, err
-	}
-	user, err := helm.values(ctx, r, false)
-	if err != nil {
-		return mv, err
-	}
-	all, err := helm.values(ctx, r, true)
-	if err != nil {
-		return mv, err
-	}
-	mv.Original = user
-	mv.Values = rn.moduleValues(user, all)
-	objects, err := helm.manifest(ctx, r)
-	if err != nil {
-		return mv, err
-	}
-	mv.Adopt = len(objects) > 0
-	for _, obj := range objects {
-		u := &unstructured.Unstructured{Object: obj}
-		namespaced, err := m.cp.IsObjectNamespaced(u)
-		if err != nil {
-			return mv, fmt.Errorf("release %s: %s %s: %w", r.Name, u.GetKind(), u.GetName(), err)
-		}
-		if namespaced {
-			mv.Adopt = false
-			break
-		}
-	}
-	return mv, nil
+	return m.bindPendingClaims(ctx, rl.opts.From, rl.opts.To)
 }
 
 // relocatedNamespaces maps each relocated namespace to the namespace that replaces it.
@@ -574,10 +583,9 @@ func (m *Migrator) copyGatewayCA(ctx context.Context, controlPlane, to string) e
 	return m.cp.Patch(ctx, cm, patch, client.FieldOwner(FieldManager))
 }
 
-// stopWorkloads scales the old namespace's Deployments, then StatefulSets, to zero: all of
-// them, or only those that mount a carried volume. Gateway proxies keep serving until the
-// gateways are cut over.
-func (m *Migrator) stopWorkloads(ctx context.Context, ns string, all bool, claims []corev1.PersistentVolumeClaim) error {
+// stopWorkloads scales the Deployments, then StatefulSets, of a release in the old namespace to
+// zero: all of them, or only those that mount a carried volume. Gateway proxies keep serving.
+func (m *Migrator) stopWorkloads(ctx context.Context, ns, release string, all bool, claims []corev1.PersistentVolumeClaim) error {
 	carried := map[string]bool{}
 	for _, c := range claims {
 		carried[c.Name] = true
@@ -600,7 +608,7 @@ func (m *Migrator) stopWorkloads(ctx context.Context, ns string, all bool, claim
 	var stopped []client.Object
 	for i := range deployments.Items {
 		d := &deployments.Items[i]
-		if ownedByGateway(d) || !mounts(d.Spec.Template.Spec, nil) {
+		if d.Annotations[helmReleaseName] != release || ownedByGateway(d) || !mounts(d.Spec.Template.Spec, nil) {
 			continue
 		}
 		if err := m.scaleToZero(ctx, d, &d.Spec.Replicas); err != nil {
@@ -618,7 +626,7 @@ func (m *Migrator) stopWorkloads(ctx context.Context, ns string, all bool, claim
 	stopped = nil
 	for i := range sets.Items {
 		s := &sets.Items[i]
-		if !mounts(s.Spec.Template.Spec, s.Spec.VolumeClaimTemplates) {
+		if s.Annotations[helmReleaseName] != release || !mounts(s.Spec.Template.Spec, s.Spec.VolumeClaimTemplates) {
 			continue
 		}
 		if err := m.scaleToZero(ctx, s, &s.Spec.Replicas); err != nil {
@@ -629,16 +637,16 @@ func (m *Migrator) stopWorkloads(ctx context.Context, ns string, all bool, claim
 	return m.waitStopped(ctx, stopped)
 }
 
-// releaseNodePorts turns the NodePort Services of the old namespace into ClusterIP ones, so
-// that the new plane chart can claim the same node ports. The type they had is recorded.
-func (m *Migrator) releaseNodePorts(ctx context.Context, ns string) error {
+// releaseNodePorts turns the NodePort Services of a release in the old namespace into ClusterIP
+// ones, so that the new plane chart can claim the same node ports. The type they had is recorded.
+func (m *Migrator) releaseNodePorts(ctx context.Context, ns, release string) error {
 	services := &corev1.ServiceList{}
 	if err := m.cp.List(ctx, services, client.InNamespace(ns)); err != nil {
 		return err
 	}
 	for i := range services.Items {
 		svc := &services.Items[i]
-		if svc.Spec.Type != corev1.ServiceTypeNodePort {
+		if svc.Annotations[helmReleaseName] != release || svc.Spec.Type != corev1.ServiceTypeNodePort {
 			continue
 		}
 		m.printf("releasing the node ports of service %s/%s", svc.Namespace, svc.Name)
@@ -906,57 +914,6 @@ func (m *Migrator) bindPendingClaims(ctx context.Context, from, to string) error
 	return nil
 }
 
-func (m *Migrator) loadPlan(ctx context.Context, ns string) ([]moduleMove, error) {
-	return m.loadMoves(ctx, ns, planConfigMap)
-}
-
-// savePlan records the releases to install, so that a run that fails after uninstalling one
-// installs it again.
-func (m *Migrator) savePlan(ctx context.Context, ns string, moves []moduleMove) error {
-	var keep []moduleMove
-	for _, mv := range moves {
-		if !mv.Adopt {
-			keep = append(keep, mv)
-		}
-	}
-	return m.saveMoves(ctx, ns, planConfigMap, keep)
-}
-
-func (m *Migrator) loadMoves(ctx context.Context, ns, name string) ([]moduleMove, error) {
-	cm := &corev1.ConfigMap{}
-	err := m.cp.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, cm)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var moves []moduleMove
-	if err := json.Unmarshal([]byte(cm.Data["releases"]), &moves); err != nil {
-		return nil, fmt.Errorf("configmap %s/%s: %w", ns, name, err)
-	}
-	return moves, nil
-}
-
-func (m *Migrator) saveMoves(ctx context.Context, ns, name string, moves []moduleMove) error {
-	data, err := json.Marshal(moves)
-	if err != nil {
-		return err
-	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
-	err = m.cp.Get(ctx, client.ObjectKeyFromObject(cm), cm)
-	if apierrors.IsNotFound(err) {
-		cm.Data = map[string]string{"releases": string(data)}
-		return m.cp.Create(ctx, cm, client.FieldOwner(FieldManager))
-	}
-	if err != nil {
-		return err
-	}
-	patch := client.MergeFrom(cm.DeepCopy())
-	cm.Data = map[string]string{"releases": string(data)}
-	return m.cp.Patch(ctx, cm, patch, client.FieldOwner(FieldManager))
-}
-
 // bindVolume binds a released volume to a claim, then restores its reclaim policy.
 func (m *Migrator) bindVolume(ctx context.Context, pvName string, claim *corev1.PersistentVolumeClaim) error {
 	ref, err := json.Marshal(map[string]any{"spec": map[string]any{"claimRef": map[string]any{
@@ -991,57 +948,6 @@ func (m *Migrator) bindVolume(ctx context.Context, pvName string, claim *corev1.
 	return m.cp.Patch(ctx, pv, patch, client.FieldOwner(FieldManager))
 }
 
-// adoptRelease moves a release of cluster-scoped objects: the objects are marked as the new
-// release's, which is installed over them, and the old release's records are dropped, so
-// that nothing uninstalls them with the old release.
-func (m *Migrator) adoptRelease(ctx context.Context, helm helmCLI, mv moduleMove, to string) error {
-	objects, err := helm.manifest(ctx, mv.Release)
-	if err != nil {
-		return err
-	}
-	body := []byte(fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, helmReleaseNamespace, to))
-	for _, obj := range objects {
-		u := &unstructured.Unstructured{Object: obj}
-		if err := m.cp.Patch(ctx, u, client.RawPatch(types.MergePatchType, body), client.FieldOwner(FieldManager)); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("release %s: %s %s: %w", mv.Release.Name, u.GetKind(), u.GetName(), err)
-		}
-	}
-	m.printf("adopting release %s (%s %s) into %s", mv.Release.Name, mv.Release.Chart, mv.Release.Version, to)
-	if err := helm.install(ctx, mv.Release.Name, mv.Ref, mv.Release.Version, to, mv.Values); err != nil {
-		return err
-	}
-	return m.cp.DeleteAllOf(ctx, &corev1.Secret{}, client.InNamespace(mv.Release.Namespace),
-		client.MatchingLabels{"owner": "helm", "name": mv.Release.Name})
-}
-
-// writePlaneValues writes the values the plane release was installed with, renamed for the
-// OpenRiti chart, with the chart writing the openchoreo.dev label keys as well.
-func (m *Migrator) writePlaneValues(ctx context.Context, helm helmCLI, plane helmRelease, moves map[string]string,
-	opts RelocateOptions, path string) error {
-	user, err := helm.values(ctx, plane, false)
-	if err != nil {
-		return err
-	}
-	values, _ := newRenamer(moves, true).value(user).(map[string]any)
-	if values == nil {
-		values = map[string]any{}
-	}
-	setPath(values, []string{"global", "legacyLabelKeys"}, true)
-	if err := m.gatewayValues(ctx, values, opts.Plane, opts.From); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(values)
-	if err != nil {
-		return err
-	}
-	header := fmt.Sprintf("# Values of release %s (chart %s), renamed for OpenRiti.\n", plane.Name, plane.Version)
-	if err := os.WriteFile(path, append([]byte(header), data...), 0o600); err != nil {
-		return err
-	}
-	m.printf("wrote the values of release %s to %s", plane.Name, path)
-	return nil
-}
-
 // gatewayValues makes the OpenRiti plane chart route through the gateway the old plane release
 // created, which stays in the old namespace, instead of creating one of its own.
 func (m *Migrator) gatewayValues(ctx context.Context, values map[string]any, plane, from string) error {
@@ -1060,44 +966,6 @@ func (m *Migrator) gatewayValues(ctx context.Context, values map[string]any, pla
 		// The data plane chart has no routes of its own; the data planes and environments
 		// name the gateway their workloads route through.
 		setPath(values, []string{"gateway", "parentRef"}, map[string]any{"name": gatewayName, "namespace": from})
-	}
-	return nil
-}
-
-// reportUnroutedReleases lists the routes in the new namespace that name a Gateway there,
-// which holds none: a release installed again there with its values renamed routes through
-// the new namespace, but the gateways stay in the old one.
-func (m *Migrator) reportUnroutedReleases(ctx context.Context, from, to string) error {
-	gateways, err := m.gatewaysIn(ctx, to)
-	if err != nil {
-		return err
-	}
-	present := map[string]bool{}
-	for i := range gateways {
-		present[gateways[i].GetName()] = true
-	}
-	for _, gvk := range routeGVKs {
-		list := &unstructured.UnstructuredList{}
-		list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
-		if err := m.cp.List(ctx, list, client.InNamespace(to)); err != nil {
-			if apimeta.IsNoMatchError(err) {
-				continue
-			}
-			return fmt.Errorf("list %s in %s: %w", gvk.Kind, to, err)
-		}
-		for i := range list.Items {
-			r := &list.Items[i]
-			refs, _, _ := unstructured.NestedSlice(r.Object, "spec", "parentRefs")
-			for _, ref := range refs {
-				rm, _ := ref.(map[string]any)
-				name, _ := rm["name"].(string)
-				if namesGatewayIn(ref, to) && !present[name] {
-					m.printf("warning: %s %s/%s routes through gateway %s/%s, which does not exist; the gateways stay in %s: "+
-						"set the gateway namespace of release %s to %s", gvk.Kind, to, r.GetName(), to, name, from,
-						r.GetAnnotations()[helmReleaseName], from)
-				}
-			}
-		}
 	}
 	return nil
 }

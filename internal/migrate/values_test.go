@@ -11,32 +11,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func TestModuleValuesRenamesDefaultsThatNameMovedNamespaces(t *testing.T) {
-	user := map[string]any{"auditLogs": map[string]any{"enabled": true}}
-	all := map[string]any{
-		"auditLogs": map[string]any{
-			"enabled": true,
-			"producers": []any{
-				map[string]any{"container": "api-server", "namespace": "openchoreo-control-plane", "producer": "openchoreo-api"},
-				map[string]any{"container": "observer", "namespace": "openchoreo-observability-plane", "producer": "observer"},
-			},
-		},
-		"adapter":   map[string]any{"observerUrl": "http://observer-internal.openchoreo-observability-plane:8081", "port": int64(9098)},
-		"untouched": "openchoreo-control-plane-extra",
-	}
-	got := newRenamer(DefaultNamespaces, false).moduleValues(user, all)
-	assert.Equal(t, map[string]any{
-		"auditLogs": map[string]any{
-			"enabled": true,
-			"producers": []any{
-				map[string]any{"container": "api-server", "namespace": "openriti-control-plane", "producer": "openchoreo-api"},
-				map[string]any{"container": "observer", "namespace": "openriti-observability-plane", "producer": "observer"},
-			},
-		},
-		"adapter": map[string]any{"observerUrl": "http://observer-internal.openriti-observability-plane:8081"},
-	}, got)
-}
-
 func TestPlaneValuesRenameKeysImagesAndNames(t *testing.T) {
 	values := map[string]any{
 		"fullnameOverride": "openchoreo",

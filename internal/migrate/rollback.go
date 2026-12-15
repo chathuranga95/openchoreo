@@ -12,6 +12,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -79,12 +80,8 @@ func (m *Migrator) Rollback(ctx context.Context, opts RollbackOptions) error {
 			return err
 		}
 	}
-	gone := map[string]bool{}
-	for _, to := range moved {
-		gone[to] = true
-	}
 	for _, from := range froms {
-		if err := m.moveBack(ctx, from, moved[from], gone); err != nil {
+		if err := m.moveBack(ctx, from, moved[from]); err != nil {
 			return fmt.Errorf("move %s back to %s: %w", moved[from], from, err)
 		}
 	}
@@ -123,7 +120,7 @@ func (m *Migrator) rollbackProblems(ctx context.Context, moved map[string]string
 			"or cleanup removed it")
 	}
 	for _, check := range []func(context.Context, *findings, map[string]string, bool) error{
-		m.phaseProblems, m.copyProblems,
+		m.phaseProblems, m.copyProblems, m.newNamespaceProblems,
 	} {
 		if err := check(ctx, &f, moved, force); err != nil {
 			return nil, nil, err
@@ -245,16 +242,12 @@ func (m *Migrator) stopDeployments(ctx context.Context, ns string, names []strin
 	return m.waitStopped(ctx, stopped)
 }
 
-// moveBack moves a relocated namespace back: it uninstalls the releases of the new namespace,
-// carries the volumes back to their claims, installs the releases the relocation moved out of
-// the old namespace, restores its node ports, and starts its workloads again.
-// gone holds the new namespaces, whose gateway proxies are not restarted.
-func (m *Migrator) moveBack(ctx context.Context, from, to string, gone map[string]bool) error {
+// moveBack moves a relocated namespace back: it uninstalls the OpenRiti plane release of the new
+// namespace, carries the volumes back to their claims, removes the network policy relocate
+// added, restores the node ports of the old namespace, and starts its workloads again. The
+// releases that stayed in the old namespace were never touched.
+func (m *Migrator) moveBack(ctx context.Context, from, to string) error {
 	helm := m.helm()
-	recorded, err := m.loadMoves(ctx, from, rollbackConfigMap)
-	if err != nil {
-		return err
-	}
 	carried, err := m.carriedVolumes(ctx, from)
 	if err != nil {
 		return err
@@ -264,20 +257,13 @@ func (m *Migrator) moveBack(ctx context.Context, from, to string, gone map[strin
 			return err
 		}
 	}
-
 	installed, err := helm.releases(ctx, to)
 	if err != nil {
 		return err
 	}
 	for _, r := range installed {
-		if i := moveIndex(recorded, r.Name); i >= 0 && recorded[i].Adopt {
-			mv := recorded[i]
-			mv.Release = r
-			mv.Values = mv.Original
-			if err := m.adoptRelease(ctx, helm, mv, from); err != nil {
-				return err
-			}
-			continue
+		if !planeChart("openriti-", r.Chart) {
+			return fmt.Errorf("release %s/%s is not an OpenRiti plane release", to, r.Name)
 		}
 		m.printf("uninstalling release %s from %s", r.Name, to)
 		if err := helm.uninstall(ctx, r); err != nil {
@@ -287,64 +273,39 @@ func (m *Migrator) moveBack(ctx context.Context, from, to string, gone map[strin
 	if err := m.waitNoPodsIn(ctx, to); err != nil {
 		return err
 	}
-
 	for i := range carried {
 		if err := m.carryBack(ctx, &carried[i]); err != nil {
 			return err
 		}
 	}
-	reinstalledGateway := false
-	for _, mv := range recorded {
-		if mv.Adopt {
-			continue
-		}
-		existing, err := helm.releases(ctx, from)
-		if err != nil {
-			return err
-		}
-		if moveIndex(asMoves(existing), mv.Release.Name) >= 0 {
-			continue
-		}
-		m.printf("installing release %s (%s %s) in %s", mv.Release.Name, mv.Release.Chart, mv.Release.Version, from)
-		values := mv.Original
-		if values == nil {
-			values = map[string]any{}
-		}
-		if err := helm.install(ctx, mv.Release.Name, mv.Ref, mv.Release.Version, from, values); err != nil {
-			return err
-		}
-		reinstalledGateway = reinstalledGateway || mv.Release.Chart == "kgateway"
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: allowPolicyName}}
+	if err := client.IgnoreNotFound(m.cp.Delete(ctx, policy)); err != nil {
+		return err
 	}
 	if err := m.restoreNodePorts(ctx, from); err != nil {
 		return err
 	}
-	if err := m.startWorkloads(ctx, from); err != nil {
-		return err
-	}
-	if reinstalledGateway {
-		if err := m.restartGatewayProxies(ctx, gone); err != nil {
+	return m.startWorkloads(ctx, from)
+}
+
+// newNamespaceProblems finds the releases installed in a new plane namespace other than the
+// OpenRiti plane release, such as new module versions. Rollback deletes the new namespaces,
+// and leaves such releases to the operator.
+func (m *Migrator) newNamespaceProblems(ctx context.Context, f *findings, moved map[string]string, _ bool) error {
+	helm := m.helm()
+	for _, to := range moved {
+		releases, err := helm.releases(ctx, to)
+		if err != nil {
 			return err
 		}
-	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: rollbackConfigMap}}
-	return client.IgnoreNotFound(m.cp.Delete(ctx, cm))
-}
-
-func moveIndex(moves []moduleMove, name string) int {
-	for i, mv := range moves {
-		if mv.Release.Name == name {
-			return i
+		for _, r := range releases {
+			if !planeChart("openriti-", r.Chart) {
+				f.problems = append(f.problems, fmt.Sprintf("release %s/%s (chart %s) is not an OpenRiti plane release: "+
+					"uninstall it first, as its own documentation says", to, r.Name, r.Chart))
+			}
 		}
 	}
-	return -1
-}
-
-func asMoves(releases []helmRelease) []moduleMove {
-	out := make([]moduleMove, len(releases))
-	for i, r := range releases {
-		out[i] = moduleMove{Release: r}
-	}
-	return out
+	return nil
 }
 
 // carriedVolumes returns the volumes carried out of a namespace.

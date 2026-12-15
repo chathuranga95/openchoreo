@@ -7,6 +7,7 @@
 package migrate
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -40,6 +41,9 @@ type Options struct {
 	Planes map[string]PlaneTarget
 	DryRun bool
 	Out    io.Writer
+	// In answers the questions relocate and cleanup ask, when Interactive says a person types it.
+	In          io.Reader
+	Interactive bool
 	// Helm is the helm binary the relocation drives.
 	Helm string
 	// Poll and Timeout bound the waits.
@@ -79,6 +83,7 @@ type Migrator struct {
 	cp     client.Client
 	cpRest *rest.Config
 	planes map[string]client.Client
+	in     *bufio.Reader
 }
 
 // New connects to the control plane.

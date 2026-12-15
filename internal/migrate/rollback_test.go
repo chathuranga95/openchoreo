@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -26,7 +27,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
-	"sigs.k8s.io/yaml"
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
 	"github.com/openchoreo/openchoreo/internal/labelphase"
@@ -168,7 +168,10 @@ func TestRollbackRefuses(t *testing.T) {
 	objs := append(append(append(frozenControlPlane(), copyCRDs()...), planes...),
 		hybrid, created, bootstrapped, env, relocatedDP, stillHybrid, unapplied)
 	c := fake.NewClientBuilder().WithScheme(rollbackScheme()).WithObjects(objs...).Build()
-	m := NewWithClients(Options{ControlPlaneNamespace: "openchoreo-control-plane"}, c, nil)
+	dir := t.TempDir()
+	addHelmRelease(t, dir, newDP, "openriti-data-plane", "openriti-data-plane", "1.4.0")
+	addHelmRelease(t, dir, newDP, "agent-sandbox", "agent-sandbox", "0.2.0")
+	m := NewWithClients(Options{ControlPlaneNamespace: "openchoreo-control-plane", Helm: fakeHelm(t, dir)}, c, nil)
 
 	err := m.Rollback(ctx, RollbackOptions{})
 	require.Error(t, err)
@@ -176,6 +179,8 @@ func TestRollbackRefuses(t *testing.T) {
 	assert.Contains(t, err.Error(), "Project default/new-project was created through OpenRiti")
 	assert.NotContains(t, err.Error(), "worker", "objects the chart created are only a warning")
 	assert.Contains(t, err.Error(), "RenderedRelease default/api-dev is rendered in phase hybrid, not legacy")
+	assert.Contains(t, err.Error(), "release "+newDP+"/agent-sandbox (chart agent-sandbox) is not an OpenRiti plane release")
+	assert.NotContains(t, err.Error(), "openriti-data-plane (chart", "the plane release is rollback's to remove")
 	assert.Contains(t, err.Error(), "RenderedRelease default/web-dev is not applied in the legacy phase: ConfigMap "+routeNS+"/web-config does not exist")
 
 	frozen, err := m.frozen(ctx)
@@ -228,14 +233,8 @@ func TestMoveBack(t *testing.T) {
 	const from, to = "openchoreo-observability-plane", "openriti-observability-plane"
 	dir := t.TempDir()
 	addHelmRelease(t, dir, to, "openriti-observability-plane", "openriti-observability-plane", "1.4.0")
-	addHelmRelease(t, dir, to, "observability-logs-opensearch", "observability-logs-opensearch", "0.3.0")
+	addHelmRelease(t, dir, from, "observability-logs-opensearch", "observability-logs-opensearch", "0.3.0")
 
-	moves, err := json.Marshal([]moduleMove{{
-		Release:  helmRelease{Name: "observability-logs-opensearch", Namespace: from, Chart: "observability-logs-opensearch", Version: "0.3.0"},
-		Ref:      "oci://example.com/charts/observability-logs-opensearch",
-		Original: map[string]any{"openSearch": map[string]any{"replicas": float64(1)}},
-	}})
-	require.NoError(t, err)
 	original := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: "data-opensearch-0", Labels: map[string]string{"app": "opensearch"}},
 		Spec: corev1.PersistentVolumeClaimSpec{
@@ -267,7 +266,7 @@ func TestMoveBack(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(rollbackScheme()).
 		WithObjects(
 			pv, carried, service, observer,
-			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: rollbackConfigMap}, Data: map[string]string{"releases": string(moves)}},
+			&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: allowPolicyName}},
 		).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
@@ -289,19 +288,18 @@ func TestMoveBack(t *testing.T) {
 	m := testMigrator(c)
 	m.opts.Helm = fakeHelm(t, dir)
 
-	require.NoError(t, m.moveBack(ctx, from, to, map[string]bool{to: true}))
+	require.NoError(t, m.moveBack(ctx, from, to))
 
 	entries, err := os.ReadDir(filepath.Join(dir, "releases", to))
 	require.NoError(t, err)
-	assert.Empty(t, entries, "the releases of the new namespace are uninstalled")
-	data, err := os.ReadFile(filepath.Join(dir, "values-"+from+"-observability-logs-opensearch"))
-	require.NoError(t, err, "the module is installed again in the old namespace")
-	values := map[string]any{}
-	require.NoError(t, yaml.Unmarshal(data, &values))
-	assert.Equal(t, map[string]any{"openSearch": map[string]any{"replicas": float64(1)}}, values, "with its original values")
+	assert.Empty(t, entries, "the plane release of the new namespace is uninstalled")
+	_, err = os.Stat(filepath.Join(dir, "releases", from, "observability-logs-opensearch"))
+	require.NoError(t, err, "the module that stayed is not touched")
 	log, err := os.ReadFile(filepath.Join(dir, "log"))
 	require.NoError(t, err)
-	assert.Contains(t, string(log), "install observability-logs-opensearch oci://example.com/charts/observability-logs-opensearch --version 0.3.0 --namespace "+from)
+	assert.NotRegexp(t, `(?m)^install `, string(log), "nothing is installed")
+	err = c.Get(ctx, client.ObjectKey{Namespace: from, Name: allowPolicyName}, &networkingv1.NetworkPolicy{})
+	assert.True(t, apierrors.IsNotFound(err), "the network policy relocate added is removed")
 
 	gotPV := &corev1.PersistentVolume{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(pv), gotPV))
@@ -322,9 +320,6 @@ func TestMoveBack(t *testing.T) {
 	gotObserver := &appsv1.Deployment{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(observer), gotObserver))
 	assert.Equal(t, int32(2), ptr.Deref(gotObserver.Spec.Replicas, 0))
-
-	err = c.Get(ctx, client.ObjectKey{Namespace: from, Name: rollbackConfigMap}, &corev1.ConfigMap{})
-	assert.True(t, apierrors.IsNotFound(err), "the rollback record is removed")
 }
 
 func TestRestoredOwnerRefs(t *testing.T) {

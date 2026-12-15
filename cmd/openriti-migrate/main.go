@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"golang.org/x/term"
 
 	"github.com/openchoreo/openchoreo/internal/labelphase"
 	"github.com/openchoreo/openchoreo/internal/migrate"
@@ -56,7 +57,7 @@ rollback goes back to OpenChoreo while every binding is in the legacy phase. unf
 freeze alone, before anything is relocated.`
 
 func main() {
-	opts := migrate.Options{Out: os.Stdout}
+	opts := migrate.Options{Out: os.Stdout, In: os.Stdin, Interactive: term.IsTerminal(int(os.Stdin.Fd()))}
 	var planes []string
 	var deployments []string
 
@@ -199,8 +200,7 @@ phase after.`,
 	pf.BoolVar(&promoteOpts.Force, "force", false, "skip the checks on the current phase and on settled releases")
 	_ = promote.MarkFlagRequired("phase")
 
-	relocateOpts := migrate.RelocateOptions{Charts: map[string]string{}}
-	var charts []string
+	var relocateOpts migrate.RelocateOptions
 	relocate := &cobra.Command{
 		Use:   "relocate " + strings.Join(migrate.Planes, "|"),
 		Short: "Move a plane's namespace to its OpenRiti one",
@@ -208,31 +208,32 @@ phase after.`,
 
 The new namespace gets the inputs the operator created in the old one: Secrets, ConfigMaps and
 ExternalSecrets that no chart, controller or cert-manager manages. A data or observability
-plane also gets the CA of the new control plane's cluster gateway. Every volume claim moves
-with its volume. The other releases of the namespace, such as kgateway or the observability
-modules, are installed again in the new one from the same chart and version, with their
-values renamed; a release of CRDs only is adopted instead. An observability plane's workloads
-are stopped first.
+plane also gets the CA of the new control plane's cluster gateway. The volume claims of the old
+plane release move with their volumes, and an observability plane release's workloads are
+stopped first.
+
+Only the old plane release's objects move. The other releases of the namespace, such as
+kgateway, the community modules or your own, stay in it untouched, and so does the namespace:
+upgrade or replace them as their own documentation says. A network policy in the old namespace
+admits the pods of the new one, and the observability plane's values point the observer at the
+module adapters that stay and admit their traffic.
 
 The gateways stay in the old namespace, with the old plane release that manages them. Their
 pods get the openriti.dev keys of their openchoreo.dev labels, and the routes the old plane
 release created there are detached from them, as the OpenRiti chart replaces them.
 
-The values of the plane release, renamed for the OpenRiti chart, are written to a file:
-install the chart in the new namespace with them. They turn off the chart's own gateway and
-route its API, portal and observer through the old one. Then register a data or
-observability plane's new agent.`,
+relocate lists its steps before it changes anything, and asks to go on. --dry-run lists them
+and changes nothing, and --yes runs them without asking.
+
+The values of the plane release, renamed for the OpenRiti chart, are written to --values-dir.
+A file that exists is kept, so a second run uses the file you edited. Install the chart in the
+new namespace with it, using the command relocate prints. The values turn off the chart's own
+gateway and route its API, portal and observer through the old one. Then register a
+data or observability plane's new agent.`,
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: migrate.Planes,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			relocateOpts.Plane = args[0]
-			for _, c := range charts {
-				name, ref, ok := strings.Cut(c, "=")
-				if !ok || name == "" || ref == "" {
-					return fmt.Errorf("--chart %q: want NAME=REF", c)
-				}
-				relocateOpts.Charts[name] = ref
-			}
 			m, err := connect()
 			if err != nil {
 				return err
@@ -244,10 +245,10 @@ observability plane's new agent.`,
 	rf.StringVar(&relocateOpts.From, "from", "", "the plane's namespace (default openchoreo-PLANE)")
 	rf.StringVar(&relocateOpts.To, "to", "", "the plane's new namespace (default openriti-PLANE)")
 	rf.StringVar(&relocateOpts.Release, "release", "", "release name of the OpenRiti plane chart (default openriti-PLANE)")
-	rf.StringVar(&relocateOpts.ValuesOut, "values-out", "",
-		"file to write the plane chart's values to (default RELEASE-values.yaml)")
-	rf.StringArrayVar(&charts, "chart", nil, "reference of a chart the namespace's releases use, as NAME=REF")
+	rf.StringVar(&relocateOpts.ValuesDir, "values-dir", "openriti-values",
+		"folder for the plane chart's values file, which goes in a subfolder named after the new namespace")
 	rf.BoolVar(&relocateOpts.Force, "force", false, "relocate although the control plane is not frozen")
+	rf.BoolVar(&relocateOpts.Yes, "yes", false, "run the steps without asking")
 
 	var agentNamespace string
 	register := &cobra.Command{
@@ -281,9 +282,10 @@ observability plane's new agent.`,
 		"also remove the openchoreo.dev alert rules and their CRD from the observability planes")
 	cleanup.Flags().BoolVar(&cleanupOpts.Force, "force", false, "remove the old objects although some have no copy")
 	cleanup.Flags().BoolVar(&cleanupOpts.Releases, "releases", false,
-		"also uninstall the releases of the relocated namespaces that hold no gateways, and delete those "+
-			"namespaces; needs --planes")
+		"also uninstall the old plane releases of the relocated namespaces that hold no gateways, and delete "+
+			"the namespaces nothing else is installed in; needs --planes. cleanup lists these steps and asks to go on first")
 	addScopeFlags(cleanup.Flags(), &cleanupOpts.Scope)
+	cleanup.Flags().BoolVar(&cleanupOpts.Yes, "yes", false, "with --releases, run without asking")
 	cleanup.PreRunE = func(*cobra.Command, []string) error {
 		if cleanupOpts.Releases && !cleanupOpts.Planes {
 			return fmt.Errorf("--releases needs --planes, so that no openchoreo.dev alert rule holds up a namespace's deletion")
@@ -301,11 +303,12 @@ It needs every binding in the legacy phase, with its releases applied there: mov
 with promote --phase legacy --wait first. The planes then hold what OpenChoreo applied.
 
 The OpenRiti control plane is stopped. Each relocated namespace moves back, the control plane
-last: the releases of the new namespace are uninstalled, the volumes go back to their claims,
-the releases relocate moved out are installed again from the same chart, version and values,
-and the node ports and the stopped workloads are restored. The routes of the old releases are
-attached to their gateways again, the openriti.dev copies are removed, and the OpenChoreo
-control plane is unfrozen.
+last: the OpenRiti plane release of the new namespace is uninstalled, the volumes go back to
+their claims, the network policy relocate added is removed, and the node ports and the stopped
+workloads are restored. The other releases of the old namespace were never touched. A release
+installed in a new namespace other than the plane release, such as a new module version, stops
+rollback: uninstall it first. The routes of the old releases are attached to their gateways
+again, the openriti.dev copies are removed, and the OpenChoreo control plane is unfrozen.
 
 Objects created through OpenRiti since the switch have no OpenChoreo counterpart: rollback
 stops on them, or deletes them with --force. It also stops on a release not yet applied in the

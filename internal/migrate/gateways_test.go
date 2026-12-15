@@ -229,9 +229,11 @@ func TestCleanupKeepsNamespacesWithGateways(t *testing.T) {
 	m := testMigrator(c)
 	m.opts.Helm = fakeHelm(t, dir)
 
-	require.NoError(t, m.cleanupRelocated(ctx))
+	plan, err := m.planCleanupRelocated(ctx)
+	require.NoError(t, err)
+	require.NoError(t, m.cleanupRelocated(ctx, plan))
 
-	_, err := os.Stat(filepath.Join(dir, "releases", oldDP, "openchoreo-data-plane"))
+	_, err = os.Stat(filepath.Join(dir, "releases", oldDP, "openchoreo-data-plane"))
 	require.NoError(t, err, "the release that manages the gateway stays")
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: oldDP}, &corev1.Namespace{}), "and so does its namespace")
 	_, err = os.Stat(filepath.Join(dir, "releases", oldOP, "openchoreo-observability-plane"))

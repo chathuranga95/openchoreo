@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
@@ -342,17 +341,4 @@ func (m *Migrator) forgetParentRefs(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// waitRolledOut waits until every replica of a Deployment runs its current template.
-func (m *Migrator) waitRolledOut(ctx context.Context, d *appsv1.Deployment) error {
-	what := "deployment " + d.Namespace + "/" + d.Name + " to roll out"
-	return m.wait(ctx, what, func(ctx context.Context) (bool, error) {
-		if err := m.cp.Get(ctx, client.ObjectKeyFromObject(d), d); err != nil {
-			return false, err
-		}
-		s := d.Status
-		return s.ObservedGeneration >= d.Generation && s.UpdatedReplicas == ptr.Deref(d.Spec.Replicas, 1) &&
-			s.Replicas == s.UpdatedReplicas && s.AvailableReplicas == s.UpdatedReplicas, nil
-	})
 }

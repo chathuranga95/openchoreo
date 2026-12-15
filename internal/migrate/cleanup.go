@@ -41,6 +41,8 @@ type CleanupOptions struct {
 	// bindings that left the legacy phase. It needs Planes, and leaves the CRDs, the control
 	// plane and the relocated namespaces for an unscoped cleanup.
 	Scope Scope
+	// Yes runs the steps without asking.
+	Yes bool
 }
 
 // Cleanup removes the openchoreo.dev objects and CRDs of the control plane once the copies
@@ -56,6 +58,20 @@ func (m *Migrator) Cleanup(ctx context.Context, opts CleanupOptions) error {
 	if !opts.Force {
 		if err := m.verifyCopies(ctx); err != nil {
 			return err
+		}
+	}
+	var relocated []oldNamespace
+	if opts.Releases {
+		var err error
+		if relocated, err = m.planCleanupRelocated(ctx); err != nil {
+			return err
+		}
+		m.printf("after it removes the openchoreo.dev objects and CRDs, cleanup runs these steps:")
+		m.printCleanupSteps(relocated)
+		if !m.opts.DryRun {
+			if err := m.review(opts.Yes, "Type yes to run cleanup, or no to stop:", nil); err != nil {
+				return err
+			}
 		}
 	}
 	if err := m.removeFreezePolicy(ctx); err != nil {
@@ -94,14 +110,13 @@ func (m *Migrator) Cleanup(ctx context.Context, opts CleanupOptions) error {
 		return err
 	}
 	if opts.Releases {
-		return m.cleanupRelocated(ctx)
+		return m.cleanupRelocated(ctx, relocated)
 	}
 	return nil
 }
 
 // forgetRollback removes what relocate recorded for rollback, which cleanup ends the chance of:
-// the parentRefs of the old releases' routes, the claims of carried volumes, and the releases
-// moved out of the old plane namespaces.
+// the parentRefs of the old releases' routes and the claims of carried volumes.
 func (m *Migrator) forgetRollback(ctx context.Context) error {
 	if err := m.forgetParentRefs(ctx); err != nil {
 		return err
@@ -124,31 +139,27 @@ func (m *Migrator) forgetRollback(ctx context.Context) error {
 			return fmt.Errorf("volume %s: %w", pvs.Items[i].Name, err)
 		}
 	}
-	moved, err := m.relocatedNamespaces(ctx)
-	if err != nil {
-		return err
-	}
-	for from := range moved {
-		if m.opts.DryRun {
-			continue
-		}
-		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: rollbackConfigMap}}
-		if err := client.IgnoreNotFound(m.cp.Delete(ctx, cm)); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-// cleanupRelocated uninstalls the releases of the relocated namespaces and deletes them. A
-// namespace that holds gateways stays with its releases, which manage them, until a later
-// release moves the gateways. The old control plane namespace also stays while an agent
-// outside the relocated namespaces, such as the workflow plane's, still connects to its
-// cluster gateway.
-func (m *Migrator) cleanupRelocated(ctx context.Context) error {
+// oldNamespace is a relocated namespace: the old plane releases cleanup uninstalls from it, and,
+// when kept is set, why the namespace stays.
+type oldNamespace struct {
+	name      string
+	uninstall []helmRelease
+	kept      string
+}
+
+// planCleanupRelocated lists the relocated namespaces, the control plane's last, with the old
+// plane releases to uninstall. Other releases stay, and so does a namespace that holds them. A
+// namespace that holds gateways stays with its plane release, which manages them, until a later
+// release moves the gateways. The old control plane namespace also stays, with its plane
+// release, while an agent outside the relocated namespaces, such as the workflow plane's, still
+// connects to its cluster gateway.
+func (m *Migrator) planCleanupRelocated(ctx context.Context) ([]oldNamespace, error) {
 	moved, err := m.relocatedNamespaces(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	froms := make([]string, 0, len(moved))
 	for from := range moved {
@@ -161,48 +172,90 @@ func (m *Migrator) cleanupRelocated(ctx context.Context) error {
 		return froms[i] < froms[j]
 	})
 	helm := m.helm()
+	out := make([]oldNamespace, 0, len(froms))
 	for _, from := range froms {
+		ns := oldNamespace{name: from}
 		gateways, err := m.gatewaysIn(ctx, from)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(gateways) > 0 {
 			names := make([]string, len(gateways))
 			for i := range gateways {
 				names[i] = gateways[i].GetName()
 			}
-			m.printf("kept %s and its releases: they manage the gateways %s, which the routes still use",
-				from, strings.Join(names, ", "))
-			continue
+			ns.kept = "its plane release manages the gateways " + strings.Join(names, ", ") + ", which the routes still use"
 		}
-		if from == m.opts.ControlPlaneNamespace {
-			left, err := m.agentsOutside(ctx, moved)
+		if ns.kept == "" && from == m.opts.ControlPlaneNamespace {
+			agents, err := m.agentsOutside(ctx, moved)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			if len(left) > 0 {
-				m.printf("kept %s: the cluster agents in %s still connect to it", from, strings.Join(left, ", "))
-				continue
+			if len(agents) > 0 {
+				ns.kept = "the cluster agents in " + strings.Join(agents, ", ") + " still connect to its plane release"
 			}
 		}
-		releases, err := helm.releases(ctx, from)
-		if err != nil {
-			return err
-		}
-		for _, r := range releases {
-			m.printf("uninstalling release %s/%s", from, r.Name)
-			if m.opts.DryRun {
-				continue
+		if ns.kept == "" {
+			releases, err := helm.releases(ctx, from)
+			if err != nil {
+				return nil, err
 			}
+			var stays []string
+			for _, r := range releases {
+				if planeChart("openchoreo-", r.Chart) {
+					ns.uninstall = append(ns.uninstall, r)
+				} else {
+					stays = append(stays, r.Name)
+				}
+			}
+			if len(stays) > 0 {
+				ns.kept = "the releases " + strings.Join(stays, ", ") + " stay in it"
+			}
+		}
+		out = append(out, ns)
+	}
+	return out, nil
+}
+
+func (m *Migrator) printCleanupSteps(namespaces []oldNamespace) {
+	helm := m.helm()
+	var steps []step
+	for _, ns := range namespaces {
+		for _, r := range ns.uninstall {
+			steps = append(steps, step{argv: helm.command(helm.uninstallArgs(r)...)})
+		}
+		if ns.kept == "" {
+			steps = append(steps, step{text: "delete namespace " + ns.name})
+		}
+	}
+	m.printSteps(steps)
+	for _, ns := range namespaces {
+		if ns.kept != "" {
+			m.printf("  %s stays: %s", ns.name, ns.kept)
+		}
+	}
+}
+
+// cleanupRelocated uninstalls the old plane releases of the relocated namespaces, and deletes the
+// namespaces that hold nothing else.
+func (m *Migrator) cleanupRelocated(ctx context.Context, namespaces []oldNamespace) error {
+	if m.opts.DryRun {
+		return nil
+	}
+	helm := m.helm()
+	for _, ns := range namespaces {
+		for _, r := range ns.uninstall {
+			m.printf("uninstalling release %s/%s", ns.name, r.Name)
 			if err := helm.uninstall(ctx, r); err != nil {
 				return err
 			}
 		}
-		m.printf("deleting namespace %s", from)
-		if m.opts.DryRun {
+		if ns.kept != "" {
+			m.printf("kept %s: %s", ns.name, ns.kept)
 			continue
 		}
-		if err := client.IgnoreNotFound(m.cp.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: from}})); err != nil {
+		m.printf("deleting namespace %s", ns.name)
+		if err := client.IgnoreNotFound(m.cp.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns.name}})); err != nil {
 			return err
 		}
 	}
