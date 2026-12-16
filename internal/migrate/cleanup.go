@@ -12,6 +12,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -251,11 +252,38 @@ func (m *Migrator) cleanupRelocated(ctx context.Context, namespaces []oldNamespa
 			}
 		}
 		if ns.kept != "" {
+			if err := m.dropStaleAllowPolicies(ctx, ns.name); err != nil {
+				return err
+			}
 			m.printf("kept %s: %s", ns.name, ns.kept)
 			continue
 		}
 		m.printf("deleting namespace %s", ns.name)
 		if err := client.IgnoreNotFound(m.cp.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns.name}})); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropStaleAllowPolicies deletes the allow policies of ns whose policy is gone, such as with the
+// old plane release: alone, an allow policy would isolate the pods it selects.
+func (m *Migrator) dropStaleAllowPolicies(ctx context.Context, ns string) error {
+	policies, err := m.allowPolicies(ctx, ns)
+	if err != nil {
+		return err
+	}
+	for i := range policies {
+		p := &policies[i]
+		err := m.cp.Get(ctx, client.ObjectKey{Namespace: ns, Name: p.Annotations[annotationAdmitsFor]}, &networkingv1.NetworkPolicy{})
+		if !apierrors.IsNotFound(err) {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		m.printf("deleting network policy %s/%s, as network policy %s is gone", ns, p.Name, p.Annotations[annotationAdmitsFor])
+		if err := client.IgnoreNotFound(m.cp.Delete(ctx, p)); err != nil {
 			return err
 		}
 	}

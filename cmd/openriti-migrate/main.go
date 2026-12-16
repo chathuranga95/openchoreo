@@ -214,9 +214,10 @@ stopped first.
 
 Only the old plane release's objects move. The other releases of the namespace, such as
 kgateway, the community modules or your own, stay in it untouched, and so does the namespace:
-upgrade or replace them as their own documentation says. A network policy in the old namespace
-admits the pods of the new one, and the observability plane's values point the observer at the
-module adapters that stay and admit their traffic.
+upgrade or replace them as their own documentation says. Next to each network policy that
+restricts ingress in the old namespace, a policy for the same pods admits the pods of the new one,
+and the observability plane's values point the observer at the module adapters that stay and
+admit their traffic.
 
 The gateways stay in the old namespace, with the old plane release that manages them. Their
 pods get the openriti.dev keys of their openchoreo.dev labels, and the routes the old plane
@@ -304,7 +305,7 @@ with promote --phase legacy --wait first. The planes then hold what OpenChoreo a
 
 The OpenRiti control plane is stopped. Each relocated namespace moves back, the control plane
 last: the OpenRiti plane release of the new namespace is uninstalled, the volumes go back to
-their claims, the network policy relocate added is removed, and the node ports and the stopped
+their claims, the network policies relocate added are removed, and the node ports and the stopped
 workloads are restored. The other releases of the old namespace were never touched. A release
 installed in a new namespace other than the plane release, such as a new module version, stops
 rollback: uninstall it first. The routes of the old releases are attached to their gateways

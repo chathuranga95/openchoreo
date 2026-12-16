@@ -266,7 +266,8 @@ func TestMoveBack(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(rollbackScheme()).
 		WithObjects(
 			pv, carried, service, observer,
-			&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: allowPolicyName}},
+			&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: "plane-ingress"}},
+			allowPolicy(from, "plane-ingress"),
 		).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
@@ -298,8 +299,9 @@ func TestMoveBack(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(dir, "log"))
 	require.NoError(t, err)
 	assert.NotRegexp(t, `(?m)^install `, string(log), "nothing is installed")
-	err = c.Get(ctx, client.ObjectKey{Namespace: from, Name: allowPolicyName}, &networkingv1.NetworkPolicy{})
+	err = c.Get(ctx, client.ObjectKey{Namespace: from, Name: allowPolicyName("plane-ingress")}, &networkingv1.NetworkPolicy{})
 	assert.True(t, apierrors.IsNotFound(err), "the network policy relocate added is removed")
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: from, Name: "plane-ingress"}, &networkingv1.NetworkPolicy{}), "the plane's own is kept")
 
 	gotPV := &corev1.PersistentVolume{}
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(pv), gotPV))

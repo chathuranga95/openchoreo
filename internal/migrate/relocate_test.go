@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,27 +149,67 @@ func TestStayingValues(t *testing.T) {
 
 func TestAdmitNewPlane(t *testing.T) {
 	ctx := context.Background()
-	c := fake.NewClientBuilder().WithScheme(Scheme()).Build()
+	ingress := []networkingv1.PolicyType{networkingv1.PolicyTypeIngress}
+	c := fake.NewClientBuilder().WithScheme(Scheme()).WithObjects(
+		&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: testFrom, Name: "plane-ingress"},
+			Spec: networkingv1.NetworkPolicySpec{PolicyTypes: ingress}},
+		&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: testFrom, Name: "opensearch"},
+			Spec: networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "opensearch"}}}},
+		&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: testFrom, Name: "egress-only"},
+			Spec: networkingv1.NetworkPolicySpec{PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress}}},
+	).Build()
 	m := testMigrator(c)
 
-	require.NoError(t, m.admitNewPlane(ctx, testFrom, testTo))
-	require.NoError(t, m.admitNewPlane(ctx, testFrom, testTo), "a second run keeps the policy")
+	open, err := m.isolatingPolicies(ctx, "open")
+	require.NoError(t, err)
+	assert.Empty(t, open, "a namespace without network policies isolates nothing")
+	require.NoError(t, m.admitNewPlane(ctx, "open", testTo, open))
+	all := &networkingv1.NetworkPolicyList{}
+	require.NoError(t, c.List(ctx, all, client.InNamespace("open")))
+	assert.Empty(t, all.Items, "and gets no policy, which would isolate its pods")
+
+	isolating, err := m.isolatingPolicies(ctx, testFrom)
+	require.NoError(t, err)
+	var names []string
+	for _, p := range isolating {
+		names = append(names, p.Name)
+	}
+	assert.ElementsMatch(t, []string{"plane-ingress", "opensearch"}, names, "a policy without policyTypes restricts ingress too")
+	require.NoError(t, m.admitNewPlane(ctx, testFrom, testTo, isolating))
+	require.NoError(t, m.admitNewPlane(ctx, testFrom, testTo, isolating), "a second run keeps the policies")
+
+	again, err := m.isolatingPolicies(ctx, testFrom)
+	require.NoError(t, err)
+	assert.Len(t, again, 2, "the allow policies are not themselves copied")
+	allow, err := m.allowPolicies(ctx, testFrom)
+	require.NoError(t, err)
+	require.Len(t, allow, 2)
 
 	policy := &networkingv1.NetworkPolicy{}
-	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: testFrom, Name: allowPolicyName}, policy))
-	assert.Empty(t, policy.Spec.PodSelector.MatchLabels, "it selects every pod")
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: testFrom, Name: allowPolicyName("opensearch")}, policy))
+	assert.Equal(t, map[string]string{"app": "opensearch"}, policy.Spec.PodSelector.MatchLabels, "it selects the pods its policy selects")
+	assert.Equal(t, "opensearch", policy.Annotations[annotationAdmitsFor])
 	require.Len(t, policy.Spec.Ingress, 1)
 	assert.Equal(t, map[string]string{namespaceNameLabel: testTo}, policy.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels)
+}
+
+func TestAllowPolicyName(t *testing.T) {
+	assert.Equal(t, allowPolicyPrefix+"-plane-ingress", allowPolicyName("plane-ingress"))
+	long := strings.Repeat("a", 240)
+	a, b := allowPolicyName(long+"-x"), allowPolicyName(long+"-y")
+	assert.LessOrEqual(t, len(a), 253)
+	assert.NotEqual(t, a, b, "long names stay distinct")
 }
 
 func TestRelocationSteps(t *testing.T) {
 	m := testMigrator(nil)
 	rl := &relocation{
-		opts:   RelocateOptions{Plane: planeObservability, From: "old", To: "new"},
-		newCP:  "cp",
-		plane:  &helmRelease{Name: "plane"},
-		stays:  []helmRelease{{Name: "logs"}},
-		claims: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "data"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: "pv-1"}}},
+		opts:      RelocateOptions{Plane: planeObservability, From: "old", To: "new"},
+		newCP:     "cp",
+		plane:     &helmRelease{Name: "plane"},
+		stays:     []helmRelease{{Name: "logs"}},
+		claims:    []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "data"}, Spec: corev1.PersistentVolumeClaimSpec{VolumeName: "pv-1"}}},
+		isolating: []networkingv1.NetworkPolicy{{ObjectMeta: metav1.ObjectMeta{Name: "plane-ingress"}}},
 	}
 	var lines []string
 	for _, s := range m.relocationSteps(rl) {
@@ -181,7 +222,7 @@ func TestRelocationSteps(t *testing.T) {
 		"scale every Deployment and StatefulSet of release plane to zero",
 		"add the openriti.dev keys of their openchoreo.dev labels to the infrastructure labels of the gateways in old",
 		"detach the routes of release plane from the gateways in old, as the OpenRiti chart replaces them",
-		"create network policy " + allowPolicyName + " in old, which admits the pods of new",
+		"create network policy " + allowPolicyPrefix + "-plane-ingress in old, which admits the pods of new to the pods network policy plane-ingress selects",
 		"keep volume pv-1, and carry its claim data to new as data",
 	}, lines)
 }
@@ -194,6 +235,9 @@ func TestCleanupLeavesOtherReleases(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(gatewayScheme()).WithObjects(
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testTo, Annotations: map[string]string{annotationRelocatedFrom: testFrom}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testFrom}},
+		&networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: testFrom, Name: "opensearch"}},
+		allowPolicy(testFrom, "opensearch"),
+		allowPolicy(testFrom, "plane-ingress"),
 	).Build()
 	out := &bytes.Buffer{}
 	m := testMigrator(c)
@@ -212,4 +256,17 @@ func TestCleanupLeavesOtherReleases(t *testing.T) {
 	assert.Contains(t, out.String(), testFrom+" stays: the releases "+testModule+" stay in it")
 	assert.NotContains(t, out.String(), "delete namespace")
 	assert.False(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Name: testFrom}, &corev1.Namespace{})))
+	allow, err := m.allowPolicies(ctx, testFrom)
+	require.NoError(t, err)
+	require.Len(t, allow, 1, "the allow policy whose policy went with the plane release is deleted, as alone it would isolate the pods")
+	assert.Equal(t, allowPolicyName("opensearch"), allow[0].Name)
+}
+
+func allowPolicy(ns, policy string) *networkingv1.NetworkPolicy {
+	return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+		Namespace:   ns,
+		Name:        allowPolicyName(policy),
+		Labels:      map[string]string{labelManagedBy: FieldManager},
+		Annotations: map[string]string{annotationAdmitsFor: policy},
+	}}
 }

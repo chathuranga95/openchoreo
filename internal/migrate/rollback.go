@@ -12,7 +12,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -278,9 +277,14 @@ func (m *Migrator) moveBack(ctx context.Context, from, to string) error {
 			return err
 		}
 	}
-	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: allowPolicyName}}
-	if err := client.IgnoreNotFound(m.cp.Delete(ctx, policy)); err != nil {
+	policies, err := m.allowPolicies(ctx, from)
+	if err != nil {
 		return err
+	}
+	for i := range policies {
+		if err := client.IgnoreNotFound(m.cp.Delete(ctx, &policies[i])); err != nil {
+			return err
+		}
 	}
 	if err := m.restoreNodePorts(ctx, from); err != nil {
 		return err

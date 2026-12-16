@@ -5,6 +5,8 @@ package migrate
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -23,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -46,10 +49,12 @@ const (
 	labelComponent       = "app.kubernetes.io/component"
 
 	gatewayCAName = "cluster-gateway-ca"
-	// allowPolicyName is the network policy that admits the pods of a new plane namespace to
-	// the releases that stay in the old one.
-	allowPolicyName    = "openriti-migrate-allow-new-plane"
-	namespaceNameLabel = "kubernetes.io/metadata.name"
+	// allowPolicyPrefix names the network policies that admit the pods of a new plane namespace
+	// to the pods a network policy of the old one isolates.
+	allowPolicyPrefix = "openriti-migrate-allow-new-plane"
+	// annotationAdmitsFor names the network policy whose pods an allow policy admits to.
+	annotationAdmitsFor = "openriti.dev/migrate-admits-for"
+	namespaceNameLabel  = "kubernetes.io/metadata.name"
 )
 
 const (
@@ -169,6 +174,8 @@ type relocation struct {
 	plane  *helmRelease
 	stays  []helmRelease
 	claims []corev1.PersistentVolumeClaim
+	// isolating are the network policies of the old namespace that restrict ingress.
+	isolating []networkingv1.NetworkPolicy
 	// planeFile holds the values to install the OpenRiti plane chart with.
 	planeFile *valuesFile
 }
@@ -208,6 +215,11 @@ func (m *Migrator) planRelocation(ctx context.Context, helm helmCLI, opts Reloca
 	}
 	if rl.claims, err = m.releaseClaims(ctx, opts.From, rl.plane.Name); err != nil {
 		return nil, err
+	}
+	if len(rl.stays) > 0 {
+		if rl.isolating, err = m.isolatingPolicies(ctx, opts.From); err != nil {
+			return nil, err
+		}
 	}
 	return rl, nil
 }
@@ -281,8 +293,10 @@ func (m *Migrator) relocationSteps(rl *relocation) []step {
 	steps = append(steps,
 		step{text: fmt.Sprintf("add the openriti.dev keys of their openchoreo.dev labels to the infrastructure labels of the gateways in %s", o.From)},
 		step{text: fmt.Sprintf("detach the routes of release %s from the gateways in %s, as the OpenRiti chart replaces them", plane, o.From)})
-	if len(rl.stays) > 0 {
-		steps = append(steps, step{text: fmt.Sprintf("create network policy %s in %s, which admits the pods of %s", allowPolicyName, o.From, o.To)})
+	for i := range rl.isolating {
+		p := &rl.isolating[i]
+		steps = append(steps, step{text: fmt.Sprintf("create network policy %s in %s, which admits the pods of %s to the pods network policy %s selects",
+			allowPolicyName(p.Name), o.From, o.To, p.Name)})
 	}
 	for i := range rl.claims {
 		c := &rl.claims[i]
@@ -408,10 +422,8 @@ func (m *Migrator) prepareRelocation(ctx context.Context, rl *relocation) error 
 	if err := m.detachReleaseRoutes(ctx, rl.opts.From, rl.plane.Name); err != nil {
 		return err
 	}
-	if len(rl.stays) > 0 {
-		if err := m.admitNewPlane(ctx, rl.opts.From, rl.opts.To); err != nil {
-			return err
-		}
+	if err := m.admitNewPlane(ctx, rl.opts.From, rl.opts.To, rl.isolating); err != nil {
+		return err
 	}
 	for _, c := range rl.claims {
 		if err := m.retainVolume(ctx, c.Spec.VolumeName); err != nil {
@@ -421,23 +433,84 @@ func (m *Migrator) prepareRelocation(ctx context.Context, rl *relocation) error 
 	return nil
 }
 
-// admitNewPlane lets the pods of the new namespace reach the releases that stay in the old one,
-// whose network policies may admit only pods of their own namespace.
-func (m *Migrator) admitNewPlane(ctx context.Context, from, to string) error {
-	policy := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{Namespace: from, Name: allowPolicyName, Labels: map[string]string{labelManagedBy: FieldManager}},
-		Spec: networkingv1.NetworkPolicySpec{
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{
-				NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{namespaceNameLabel: to}},
-			}}}},
-		},
-	}
-	m.printf("admitting the pods of %s to %s with network policy %s", to, from, allowPolicyName)
-	if err := m.cp.Create(ctx, policy, client.FieldOwner(FieldManager)); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("network policy %s/%s: %w", from, allowPolicyName, err)
+// admitNewPlane lets the pods of the new namespace reach the releases that stay in the old one.
+// Pods no network policy selects admit them already. For each policy that isolates pods, it adds
+// one that selects the same pods and admits the new namespace, so nothing else changes.
+func (m *Migrator) admitNewPlane(ctx context.Context, from, to string, isolating []networkingv1.NetworkPolicy) error {
+	for i := range isolating {
+		p := &isolating[i]
+		policy := &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace:   from,
+				Name:        allowPolicyName(p.Name),
+				Labels:      map[string]string{labelManagedBy: FieldManager},
+				Annotations: map[string]string{annotationAdmitsFor: p.Name},
+			},
+			Spec: networkingv1.NetworkPolicySpec{
+				PodSelector: p.Spec.PodSelector,
+				PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+				Ingress: []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{
+					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{namespaceNameLabel: to}},
+				}}}},
+			},
+		}
+		m.printf("admitting the pods of %s to the pods network policy %s/%s selects, with network policy %s", to, from, p.Name, policy.Name)
+		if err := m.cp.Create(ctx, policy, client.FieldOwner(FieldManager)); err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("network policy %s/%s: %w", from, policy.Name, err)
+		}
 	}
 	return nil
+}
+
+// isolatingPolicies lists the network policies of ns, other than the allow policies, that
+// restrict ingress to the pods they select.
+func (m *Migrator) isolatingPolicies(ctx context.Context, ns string) ([]networkingv1.NetworkPolicy, error) {
+	list := &networkingv1.NetworkPolicyList{}
+	if err := m.cp.List(ctx, list, client.InNamespace(ns)); err != nil {
+		return nil, err
+	}
+	var out []networkingv1.NetworkPolicy
+	for i := range list.Items {
+		p := &list.Items[i]
+		if isAllowPolicy(p) {
+			continue
+		}
+		// A policy without policyTypes always restricts ingress.
+		if len(p.Spec.PolicyTypes) == 0 || slices.Contains(p.Spec.PolicyTypes, networkingv1.PolicyTypeIngress) {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
+}
+
+// allowPolicies lists the allow policies relocate added in ns.
+func (m *Migrator) allowPolicies(ctx context.Context, ns string) ([]networkingv1.NetworkPolicy, error) {
+	list := &networkingv1.NetworkPolicyList{}
+	if err := m.cp.List(ctx, list, client.InNamespace(ns), client.MatchingLabels{labelManagedBy: FieldManager}); err != nil {
+		return nil, err
+	}
+	var out []networkingv1.NetworkPolicy
+	for i := range list.Items {
+		if isAllowPolicy(&list.Items[i]) {
+			out = append(out, list.Items[i])
+		}
+	}
+	return out, nil
+}
+
+func isAllowPolicy(p *networkingv1.NetworkPolicy) bool {
+	return p.Labels[labelManagedBy] == FieldManager && strings.HasPrefix(p.Name, allowPolicyPrefix)
+}
+
+// allowPolicyName names the allow policy for the pods of the given policy.
+func allowPolicyName(policy string) string {
+	name := allowPolicyPrefix + "-" + policy
+	if len(name) <= validation.DNS1123SubdomainMaxLength {
+		return name
+	}
+	sum := sha256.Sum256([]byte(policy))
+	suffix := hex.EncodeToString(sum[:])[:10]
+	return strings.TrimRight(name[:validation.DNS1123SubdomainMaxLength-len(suffix)-1], ".-") + "-" + suffix
 }
 
 // carryVolumes carries the volumes of the plane release to the new namespace.
