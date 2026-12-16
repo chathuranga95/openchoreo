@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -21,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	openchoreov1alpha1 "github.com/openchoreo/openchoreo/api/v1alpha1"
+	"github.com/openchoreo/openchoreo/internal/controller/renderedrelease"
 	"github.com/openchoreo/openchoreo/internal/labels"
 )
 
@@ -56,7 +58,8 @@ var (
 )
 
 // Register trusts a plane's new cluster agent: it writes the agent's CA into the plane
-// resource, and scales down the agent of the namespace the agent's namespace replaces.
+// resource, and scales down the agent of the namespace the agent's namespace replaces. Once the
+// agent connects, it has the plane's releases that have not applied retried.
 func (m *Migrator) Register(ctx context.Context, plane, agentNamespace string) error {
 	parts := strings.Split(plane, "/")
 	if len(parts) < 2 || len(parts) > 3 || !slices.Contains(planeKindsWithAgent, parts[0]) {
@@ -84,7 +87,10 @@ func (m *Migrator) Register(ctx context.Context, plane, agentNamespace string) e
 		return err
 	}
 	current, _, _ := unstructured.NestedString(obj.Object, "spec", "clusterAgent", "clientCA", "value")
+	// The connection time of the agent trusted before tells the new agent's connection apart.
+	var lastConnected string
 	if current != ca {
+		lastConnected, _, _ = unstructured.NestedString(obj.Object, "status", "agentConnection", "lastConnectedTime")
 		m.printf("trusting the agent in %s for %s", agentNamespace, plane)
 		if !m.opts.DryRun {
 			body, err := json.Marshal(map[string]any{"spec": map[string]any{"clusterAgent": map[string]any{
@@ -102,19 +108,76 @@ func (m *Migrator) Register(ctx context.Context, plane, agentNamespace string) e
 	if err := m.cp.Get(ctx, client.ObjectKey{Name: agentNamespace}, ns); err != nil {
 		return err
 	}
-	from := ns.Annotations[annotationRelocatedFrom]
-	if from == "" || m.opts.DryRun {
+	if m.opts.DryRun {
 		return nil
 	}
-	agents := &appsv1.DeploymentList{}
-	if err := m.cp.List(ctx, agents, client.InNamespace(from), client.MatchingLabels{labelComponent: "cluster-agent"}); err != nil {
-		return err
-	}
-	for i := range agents.Items {
-		if err := m.scaleToZero(ctx, &agents.Items[i], &agents.Items[i].Spec.Replicas); err != nil {
+	if from := ns.Annotations[annotationRelocatedFrom]; from != "" {
+		agents := &appsv1.DeploymentList{}
+		if err := m.cp.List(ctx, agents, client.InNamespace(from), client.MatchingLabels{labelComponent: "cluster-agent"}); err != nil {
 			return err
 		}
+		for i := range agents.Items {
+			if err := m.scaleToZero(ctx, &agents.Items[i], &agents.Items[i].Spec.Replicas); err != nil {
+				return err
+			}
+		}
 	}
+	return m.retryReleases(ctx, obj, plane, agentNamespace, lastConnected)
+}
+
+// retryReleases has the controller retry the releases of a plane that have not applied, such as
+// those that failed while the plane had no trusted agent. The controller would retry them on its
+// own, but with a backoff that doubles up to about 16 minutes. It waits for the agent to connect
+// first, as a retry before that fails again.
+func (m *Migrator) retryReleases(ctx context.Context, obj *unstructured.Unstructured, plane, agentNamespace, lastConnected string) error {
+	list := &openchoreov1alpha1.RenderedReleaseList{}
+	if err := m.cp.List(ctx, list); err != nil {
+		return err
+	}
+	var pending []*openchoreov1alpha1.RenderedRelease
+	for i := range list.Items {
+		rr := &list.Items[i]
+		if heldBy(rr) != "" || apimeta.IsStatusConditionTrue(rr.Status.Conditions, renderedrelease.ConditionResourcesApplied) {
+			continue
+		}
+		key, err := m.releasePlane(ctx, rr)
+		if err != nil {
+			m.printf("not retrying RenderedRelease %s/%s: %v", rr.Namespace, rr.Name, err)
+			continue
+		}
+		if key == plane {
+			pending = append(pending, rr)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	m.printf("waiting for the agent in %s to connect, to retry %d RenderedReleases of %s that have not applied", agentNamespace, len(pending), plane)
+	if err := m.wait(ctx, "the agent in "+agentNamespace+" to connect", func(ctx context.Context) (bool, error) {
+		cur := &unstructured.Unstructured{}
+		cur.SetGroupVersionKind(obj.GroupVersionKind())
+		if err := m.cp.Get(ctx, client.ObjectKeyFromObject(obj), cur); err != nil {
+			return false, err
+		}
+		connected, _, _ := unstructured.NestedBool(cur.Object, "status", "agentConnection", "connected")
+		at, _, _ := unstructured.NestedString(cur.Object, "status", "agentConnection", "lastConnectedTime")
+		return connected && (lastConnected == "" || at != lastConnected), nil
+	}); err != nil {
+		return err
+	}
+	body, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]any{
+		annotationRetry: time.Now().UTC().Format(time.RFC3339),
+	}}})
+	if err != nil {
+		return err
+	}
+	for _, rr := range pending {
+		err := m.cp.Patch(ctx, rr, client.RawPatch(types.MergePatchType, body), client.FieldOwner(FieldManager))
+		if client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("RenderedRelease %s/%s: %w", rr.Namespace, rr.Name, err)
+		}
+	}
+	m.printf("retrying %d RenderedReleases of %s now", len(pending), plane)
 	return nil
 }
 

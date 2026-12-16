@@ -255,7 +255,10 @@ data or observability plane's new agent.`,
 	register := &cobra.Command{
 		Use:   "register KIND/[NAMESPACE/]NAME --agent-namespace NS",
 		Short: "Trust a plane's new cluster agent, and stop the old one",
-		Args:  cobra.ExactArgs(1),
+		Long: `Trust a plane's new cluster agent: write its CA into the plane resource, and scale down the
+agent of the namespace its namespace replaces. The plane's releases that have not applied, such
+as those that failed while the plane had no trusted agent, are retried once the new agent connects.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := connect()
 			if err != nil {

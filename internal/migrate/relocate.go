@@ -42,6 +42,8 @@ const (
 	annotationOriginalClaim = "openriti.dev/migrate-original-claim"
 	// annotationReclaimPolicy records the reclaim policy of a volume while it is carried.
 	annotationReclaimPolicy = "openriti.dev/migrate-reclaim-policy"
+	// annotationRetry, set to the time, has the controller retry a release now.
+	annotationRetry = "openriti.dev/migrate-retry"
 
 	helmReleaseName      = "meta.helm.sh/release-name"
 	helmReleaseNamespace = "meta.helm.sh/release-namespace"

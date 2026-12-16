@@ -125,7 +125,7 @@ Every command takes `--dry-run`.
 
    kgateway stays in `openchoreo-control-plane`, untouched. The chart creates no gateway: its routes attach to the old one in `openchoreo-control-plane`, so the API and the portal serve again at the same hostnames once it is installed. The OpenRiti controllers take over the copies in the legacy phase. They reach no plane until the planes' new agents are registered in the next steps.
 
-6. Move each data plane, install its chart, and trust its new agent. `register` writes the agent's CA into the copied plane resource and scales the old agent down:
+6. Move each data plane, install its chart, and trust its new agent. `register` writes the agent's CA into the copied plane resource and scales the old agent down. The plane's releases failed to apply while it had no agent the OpenRiti controllers trust, so `register` then waits for the new agent to connect and has those releases retried, instead of leaving them to the controller's backoff of up to 16 minutes:
 
    ```bash
    openriti-migrate relocate data-plane
