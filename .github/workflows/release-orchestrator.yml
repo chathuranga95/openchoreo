@@ -361,9 +361,10 @@ jobs:
           # Update sample URLs to point to the release branch instead of main.
           find samples/ \( -name "*.md" -o -name "*.yaml" \) \
             -exec sed -i \
-              -e 's|/openriti/openriti/main/|/openriti/openriti/'"${BRANCH}"'/|g' \
+              -e 's|/openriti-platform/openriti/main/|/openriti-platform/openriti/'"${BRANCH}"'/|g' \
               -e 's|/refs/heads/main/|/refs/heads/'"${BRANCH}"'/|g' \
-              -e 's|/openriti/openriti/blob/main/|/openriti/openriti/blob/'"${BRANCH}"'/|g' {} +
+              -e 's|/openriti-platform/openriti/blob/main/|/openriti-platform/openriti/blob/'"${BRANCH}"'/|g' \
+              -e 's|/openriti-platform/openriti/tree/main/|/openriti-platform/openriti/tree/'"${BRANCH}"'/|g' {} +
 
           git add -u
           if ! git diff --cached --quiet; then
