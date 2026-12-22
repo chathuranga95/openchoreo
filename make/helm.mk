@@ -89,7 +89,18 @@ helm-push.%: helm-package.% ## Push helm chart for the specified chart name.
     		exit 1; \
 	fi
 	$(eval CHART_NAME := $(word 1,$(subst ., ,$*)))
-	helm push $(HELM_CHARTS_OUTPUT_DIR)/$(CHART_NAME)-$(HELM_CHART_VERSION).tgz $(HELM_OCI_REGISTRY)
+	@# Retried because GHCR can report a chart it has just accepted as "not found" while tagging it.
+	@for attempt in 1 2 3 4 5; do \
+		if helm push $(HELM_CHARTS_OUTPUT_DIR)/$(CHART_NAME)-$(HELM_CHART_VERSION).tgz $(HELM_OCI_REGISTRY); then \
+			exit 0; \
+		fi; \
+		if [ $$attempt -lt 5 ]; then \
+			$(call log_warning, Push attempt $$attempt/5 for '$(CHART_NAME)' failed. Retrying in $$((attempt * 10))s); \
+			sleep $$((attempt * 10)); \
+		fi; \
+	done; \
+	$(call log_error, Failed to push '$(CHART_NAME)' after 5 attempts); \
+	exit 1
 
 .PHONY: helm-push
 helm-push: $(addprefix helm-push., $(HELM_CHART_NAMES)) ## Push all helm charts.
