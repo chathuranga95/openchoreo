@@ -1176,7 +1176,7 @@ var allToolSpecs = []toolTestSpec{
 			"request_id":           []string{"req-1"},
 			"event_id":             []string{"evt-1"},
 			"source_ip":            []string{"10.0.0.1"},
-			"user_agent":           []string{"occ/1.0"},
+			"user_agent":           []string{"riti/1.0"},
 			"search_phrase":        "failed",
 			"limit":                25,
 			"sort_order":           sortOrderAsc,
@@ -1210,7 +1210,7 @@ var allToolSpecs = []toolTestSpec{
 			assert.Equal(t, []string{"req-1"}, req.RequestIDs)
 			assert.Equal(t, []string{"evt-1"}, req.EventIDs)
 			assert.Equal(t, []string{"10.0.0.1"}, req.SourceIPs)
-			assert.Equal(t, []string{"occ/1.0"}, req.UserAgents)
+			assert.Equal(t, []string{"riti/1.0"}, req.UserAgents)
 			assert.Equal(t, "failed", req.SearchPhrase)
 			assert.Equal(t, 25, req.Limit)
 			assert.Equal(t, sortOrderAsc, req.SortOrder)

@@ -144,7 +144,7 @@ func TestSessionStartCarriedForwardAcrossRenewals(t *testing.T) {
 	}
 }
 
-// The refusal must be distinguishable, so occ can stop retrying and say why.
+// The refusal must be distinguishable, so riti can stop retrying and say why.
 func TestRenewalRefusedPastSessionBound(t *testing.T) {
 	cfg := config.RemoteConnectDefaults()
 	cfg.MaxSessionSeconds = 1800
@@ -227,7 +227,7 @@ func TestSessionStartIgnoresUnusablePreviousCapability(t *testing.T) {
 	}
 }
 
-// occ obeys the server's interval, so resolve has to send one.
+// riti obeys the server's interval, so resolve has to send one.
 func TestResolveReturnsRenewalCadence(t *testing.T) {
 	cfg := config.RemoteConnectDefaults()
 	if want := cfg.RenewAfter(false); want <= 0 {

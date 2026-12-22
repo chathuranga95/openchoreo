@@ -44,7 +44,7 @@ rules:
   resources:
   - events
   verbs: ["create"]
-# Pod exec (required for occ component exec / interactive shell into pods)
+# Pod exec (required for riti component exec / interactive shell into pods)
 - apiGroups: [""]
   resources:
   - pods/exec

@@ -4,7 +4,7 @@
 // Package remoteagentrouter implements the OpenRiti remote-connect SNI router: a single
 // per-data-plane L4 entrypoint that terminates nothing. It peeks the TLS ClientHello
 // SNI of each incoming connection, looks up the matching per-project+env remote-agent,
-// and splices the raw (still-encrypted) bytes through — so occ's TLS session and
+// and splices the raw (still-encrypted) bytes through — so riti's TLS session and
 // capability handshake terminate at the agent, not here. This removes the need for a
 // LoadBalancer/NodePort per agent.
 package remoteagentrouter

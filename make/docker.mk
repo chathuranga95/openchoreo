@@ -34,7 +34,7 @@ DOCKER_BUILD_IMAGES := \
 	sre-agent:$(PROJECT_DIR)/agents/sre-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	finops-agent:$(PROJECT_DIR)/agents/finops-agent/Dockerfile:$(PROJECT_DIR)/agents \
 	portal-assistant:$(PROJECT_DIR)/agents/portal-assistant/Dockerfile:$(PROJECT_DIR)/agents \
-	openriti-cli:$(PROJECT_DIR)/cmd/occ/Dockerfile:$(PROJECT_DIR) \
+	openriti-cli:$(PROJECT_DIR)/cmd/riti/Dockerfile:$(PROJECT_DIR) \
 	cluster-gateway:$(PROJECT_DIR)/cmd/cluster-gateway/Dockerfile:$(PROJECT_DIR) \
 	cluster-agent:$(PROJECT_DIR)/cmd/cluster-agent/Dockerfile:$(PROJECT_DIR) \
 	remote-agent:$(PROJECT_DIR)/cmd/remote-agent/Dockerfile:$(PROJECT_DIR) \
@@ -76,7 +76,7 @@ docker.build.%:  ## Build a docker image for the current platform. Ex: make dock
 
 # Set dependent go build target for the docker images that are built for the current platform's architecture
 docker.build.controller: go.build-multiarch.manager
-docker.build.quick-start: go.build-multiarch.occ
+docker.build.quick-start: go.build-multiarch.riti
 docker.build.openriti-api: go.build-multiarch.openriti-api
 docker.build.observer: go.build-multiarch.observer
 docker.build.event-forwarder: go.build-multiarch.event-forwarder

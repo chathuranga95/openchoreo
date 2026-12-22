@@ -5,7 +5,7 @@ ARG TARGETOS
 ARG TARGETARCH
 
 LABEL org.opencontainers.image.source="https://github.com/openriti-platform/openriti"
-LABEL org.opencontainers.image.description="OpenRiti remote-connect SNI router - single per-data-plane L4 entrypoint that SNI-routes occ tunnels to per-project+env remote-agents"
+LABEL org.opencontainers.image.description="OpenRiti remote-connect SNI router - single per-data-plane L4 entrypoint that SNI-routes riti tunnels to per-project+env remote-agents"
 LABEL org.opencontainers.image.license="Apache-2.0"
 
 WORKDIR /

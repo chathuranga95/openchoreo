@@ -143,7 +143,7 @@ func TestStreamWithoutCapabilityRefused(t *testing.T) {
 	}
 }
 
-// occ selects a tunnel and a capability together; the stream must carry that capability
+// riti selects a tunnel and a capability together; the stream must carry that capability
 // even if the provider has since moved on.
 func TestOpenStreamWithUsesTheGivenCapability(t *testing.T) {
 	echo := startEcho(t)

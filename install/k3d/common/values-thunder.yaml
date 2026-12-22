@@ -328,7 +328,7 @@ bootstrap:
                 - picture
                 - groups
 
-    # install/quick-start/occ-login.sh calls the ThunderID management API with a
+    # install/quick-start/riti-login.sh calls the ThunderID management API with a
     # client_credentials token for this app, so it is granted the `system`
     # permission. The System resource server identifier is set to
     # <server.publicUrl>/mcp so it matches the token request's `resource` and

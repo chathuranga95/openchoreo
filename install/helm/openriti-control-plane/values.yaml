@@ -2050,7 +2050,7 @@ openritiApi:
       # default: [{"match":{"operations":["GetReleaseBindingK8sResourceLogs","GetWorkflowRunLogs"]},"set":{"publish":false}}]
       # @schema
       # Secret reads are published. Live pod and workflow log reads are
-      # defined but unpublished: occ and the portal poll them while following
+      # defined but unpublished: riti and the portal poll them while following
       # logs, and each record carries what was asked for and how many lines
       # came back. Drop an operation from this entry to record its reads.
       policies:
@@ -2073,7 +2073,7 @@ openritiApi:
         idClaim: "username"
     # @schema
     # type: object
-    # description: "`occ remote` remote-connect: resolve/authorize endpoints + the per-project+env remote-agent the control plane provisions into the data plane."
+    # description: "`riti remote` remote-connect: resolve/authorize endpoints + the per-project+env remote-agent the control plane provisions into the data plane."
     # @schema
     remoteConnect:
       # @schema
@@ -2105,7 +2105,7 @@ openritiApi:
       #   then already exist, or openriti-api will not start.
       #   Reuse relies on a cluster lookup, which is unavailable to client-side renderers
       #   (helm template, Argo CD without server-side lookup) — those regenerate the key on
-      #   every render, invalidating live `occ remote` sessions. Manage the secret yourself
+      #   every render, invalidating live `riti remote` sessions. Manage the secret yourself
       #   in those setups.
       # default: true
       # @schema
@@ -2144,7 +2144,7 @@ openritiApi:
       # @schema
       # type: integer
       # description: |
-      #   Total length one `occ remote` session may reach across renewals, measured from
+      #   Total length one `riti remote` session may reach across renewals, measured from
       #   its first resolve. Every renewal re-runs the full authorization check, so the
       #   revocation window stays the renewal interval however long a session runs. This
       #   bounds a forgotten session rather than acting as an access control, and a
@@ -2157,7 +2157,7 @@ openritiApi:
       # @schema
       # type: boolean
       # description: |
-      #   Allow `occ remote` to resolve secret- and configmap-backed dependency values.
+      #   Allow `riti remote` to resolve secret- and configmap-backed dependency values.
       #   The remote-agent reads them in the data plane and returns them over the tunnel, so
       #   they never pass through openriti-api. Reading a secret additionally requires
       #   the resource:read-secrets action, so this is an operator kill switch independent
@@ -2201,10 +2201,10 @@ openritiApi:
       # @schema
       # type: integer
       # description: |
-      #   Concurrent `occ remote` sessions one provisioned remote-agent will serve. One
+      #   Concurrent `riti remote` sessions one provisioned remote-agent will serve. One
       #   agent is shared by every session for a project+env, so this bounds what a single
       #   project can cost its data plane. Sessions beyond the cap are refused with a
-      #   reason occ prints, rather than queued. 0 means unlimited.
+      #   reason riti prints, rather than queued. 0 means unlimited.
       # default: 64
       # minimum: 0
       # @schema
@@ -2234,7 +2234,7 @@ openritiApi:
       # @schema
       # type: string
       # description: |
-      #   host:port of the shared remote-connect SNI router that occ dials, as reachable from a
+      #   host:port of the shared remote-connect SNI router that riti dials, as reachable from a
       #   developer machine (one per data plane; see the openriti-data-plane chart's
       #   remoteAgentRouter). Required when enabled; no default, as it is site-specific.
       # default: ""

@@ -363,7 +363,7 @@ func main() {
 		topMux.Handle(openapihandlers.ExecRoutePattern, authedExecHandler)
 		topMux.Handle(openapihandlers.WirelogsRoutePattern, authedWirelogsHandler)
 
-		// remote-connect is not served through this gateway mux: occ dials the
+		// remote-connect is not served through this gateway mux: riti dials the
 		// per-project+env remote-agent's dedicated L4 Service directly. The control plane
 		// only resolves + provisions and authorizes streams via the remote-agent callback
 		// (both on baseMux).

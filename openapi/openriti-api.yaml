@@ -11866,7 +11866,7 @@ components:
           example: dev
         projectRelease:
           type: string
-          description: Pinned ProjectRelease name. Left unset, it is seeded once by the Project controller with the latest release; advanced manually afterwards (e.g. via `occ project promote`).
+          description: Pinned ProjectRelease name. Left unset, it is seeded once by the Project controller with the latest release; advanced manually afterwards (e.g. via `riti project promote`).
           example: my-app-abc123
         environmentConfigs:
           type: object
@@ -12199,7 +12199,7 @@ components:
       description: |
         Desired state of a ResourceReleaseBinding. spec.owner and spec.environment
         are immutable after creation. spec.resourceRelease is the promote pin and is
-        advanced manually via `occ resource promote` or kubectl edit.
+        advanced manually via `riti resource promote` or kubectl edit.
       required:
         - owner
         - environment
@@ -12228,7 +12228,7 @@ components:
           example: dev
         resourceRelease:
           type: string
-          description: Pinned ResourceRelease name. Advanced manually (e.g. via `occ resource promote`).
+          description: Pinned ResourceRelease name. Advanced manually (e.g. via `riti resource promote`).
           example: analytics-shared-db-abc123
         retainPolicy:
           type: string
@@ -14655,7 +14655,7 @@ components:
       type: object
       description: |
         Commit provenance of the image in container. Populated by the producer
-        (native CI's push-workload step, or an external CI calling this API or occ
+        (native CI's push-workload step, or an external CI calling this API or riti
         directly) alongside the image, enabling Delivery Insights to compute Lead
         Time for Changes from real deployments. Optional: DF/CFR/MTTR compute
         without it; Lead Time reports unavailable when absent.

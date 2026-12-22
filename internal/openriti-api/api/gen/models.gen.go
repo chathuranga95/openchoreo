@@ -3581,7 +3581,7 @@ type ProjectReleaseBindingSpec struct {
 		ProjectName string `json:"projectName"`
 	} `json:"owner"`
 
-	// ProjectRelease Pinned ProjectRelease name. Left unset, it is seeded once by the Project controller with the latest release; advanced manually afterwards (e.g. via `occ project promote`).
+	// ProjectRelease Pinned ProjectRelease name. Left unset, it is seeded once by the Project controller with the latest release; advanced manually afterwards (e.g. via `riti project promote`).
 	ProjectRelease *string `json:"projectRelease,omitempty"`
 }
 
@@ -4416,7 +4416,7 @@ type ResourceReleaseBinding struct {
 
 	// Spec Desired state of a ResourceReleaseBinding. spec.owner and spec.environment
 	// are immutable after creation. spec.resourceRelease is the promote pin and is
-	// advanced manually via `occ resource promote` or kubectl edit.
+	// advanced manually via `riti resource promote` or kubectl edit.
 	Spec   *ResourceReleaseBindingSpec   `json:"spec,omitempty"`
 	Status *ResourceReleaseBindingStatus `json:"status,omitempty"`
 }
@@ -4432,7 +4432,7 @@ type ResourceReleaseBindingList struct {
 
 // ResourceReleaseBindingSpec Desired state of a ResourceReleaseBinding. spec.owner and spec.environment
 // are immutable after creation. spec.resourceRelease is the promote pin and is
-// advanced manually via `occ resource promote` or kubectl edit.
+// advanced manually via `riti resource promote` or kubectl edit.
 type ResourceReleaseBindingSpec struct {
 	// Environment Target environment name. Immutable after creation.
 	Environment string `json:"environment"`
@@ -4446,7 +4446,7 @@ type ResourceReleaseBindingSpec struct {
 		ResourceName string `json:"resourceName"`
 	} `json:"owner"`
 
-	// ResourceRelease Pinned ResourceRelease name. Advanced manually (e.g. via `occ resource promote`).
+	// ResourceRelease Pinned ResourceRelease name. Advanced manually (e.g. via `riti resource promote`).
 	ResourceRelease *string `json:"resourceRelease,omitempty"`
 
 	// ResourceTypeEnvironmentConfigs Per-environment values for ResourceType.spec.environmentConfigs.
@@ -5443,7 +5443,7 @@ type WorkloadResourceDependency struct {
 }
 
 // WorkloadSource Commit provenance of the image in container. Populated by the producer
-// (native CI's push-workload step, or an external CI calling this API or occ
+// (native CI's push-workload step, or an external CI calling this API or riti
 // directly) alongside the image, enabling Delivery Insights to compute Lead
 // Time for Changes from real deployments. Optional: DF/CFR/MTTR compute
 // without it; Lead Time reports unavailable when absent.
@@ -5494,7 +5494,7 @@ type WorkloadSpec struct {
 	} `json:"owner,omitempty"`
 
 	// Source Commit provenance of the image in container. Populated by the producer
-	// (native CI's push-workload step, or an external CI calling this API or occ
+	// (native CI's push-workload step, or an external CI calling this API or riti
 	// directly) alongside the image, enabling Delivery Insights to compute Lead
 	// Time for Changes from real deployments. Optional: DF/CFR/MTTR compute
 	// without it; Lead Time reports unavailable when absent.

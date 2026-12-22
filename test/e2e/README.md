@@ -9,7 +9,7 @@ e2e/
 ├── e2e_suite_test.go   Suite entry point; verifies the cluster is reachable (--e2e.kubecontext)
 ├── e2e_test.go         Platform health checks: all control/data plane pods running
 ├── suites/             One Go package per feature area (see table below)
-├── framework/          Shared helpers: kubectl/occ/helm wrappers, Eventually-style waits,
+├── framework/          Shared helpers: kubectl/riti/helm wrappers, Eventually-style waits,
 │                       gateway invocation, port-forwarding, Gitea repos, MCP client
 ├── fixtures/           Shared test data (alert rules, build source projects)
 ├── cmd/tier3-fixtures/ One-shot binary that seeds Gitea build sources before tier-3 runs
@@ -44,7 +44,7 @@ Suites are labeled by tier on their top-level `Describe`, so CI can shard them a
 | 2 | Authorization | Roles, bindings, namespace scoping, deny overrides, CEL conditions, propagation |
 | 2 | Gateway Routing | HTTP routing of deployed endpoints through the gateway |
 | 2 | OpenRiti API | The control-plane REST API |
-| 2 | OCC CLI | `occ` commands against the control plane |
+| 2 | riti CLI | `riti` commands against the control plane |
 | 2 | MCP Server | MCP tools served by the control plane |
 | 2 | Secrets and External Secrets | Secret references resolved via ESO/OpenBao into workloads |
 | 3 | Build From Source Matrix | Source-to-image builds via the workflow plane (sources seeded by `cmd/tier3-fixtures`) |
@@ -192,12 +192,12 @@ Source: [`suites/openritiapi/openritiapi_test.go:20`](suites/openritiapi/openrit
 </details>
 
 <details>
-<summary><b>OCC CLI</b> (tier 2) — occ apply/get/create/delete against the control plane → resources reconcile → negative paths rejected</summary>
+<summary><b>riti CLI</b> (tier 2) — riti apply/get/create/delete against the control plane → resources reconcile → negative paths rejected</summary>
 
-Source: [`suites/occ/occ_test.go:32`](suites/occ/occ_test.go#L32)
+Source: [`suites/riti/riti_test.go:32`](suites/riti/riti_test.go#L32)
 
-1. Smoke: `occ` connects and basic commands answer
-2. `occ apply` YAML fixtures create and configure resources
+1. Smoke: `riti` connects and basic commands answer
+2. `riti apply` YAML fixtures create and configure resources
 3. Resource commands CRUD namespaces, projects, components, workloads, and release bindings
 4. Config, secret, and login command groups each get their own pass (context config, SecretReference management, auth flows)
 5. Negative scenarios: invalid input, missing fields, and authorization errors are rejected with useful errors

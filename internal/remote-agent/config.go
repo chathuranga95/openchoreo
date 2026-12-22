@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package remoteagent implements the OpenRiti remote-agent: a per-project+env
-// data-plane component that terminates TLS + yamux tunnels from `occ remote`, and for
+// data-plane component that terminates TLS + yamux tunnels from `riti remote`, and for
 // each stream calls the control plane's authorize endpoint to turn the session
 // capability + target key into a concrete host:port, then dials it and pipes bytes.
 // The agent holds no capability-signing/verification
@@ -11,7 +11,7 @@
 // A stream may also be a value fetch rather than a tunnel: for a key the control plane
 // answers with Secret/ConfigMap coordinates, the agent reads that key from its own
 // namespace through the Kubernetes API and returns the value on the stream. This is what
-// keeps secret material on the path data plane -> occ, out of the control plane. The
+// keeps secret material on the path data plane -> riti, out of the control plane. The
 // agent's ServiceAccount is granted `get` on exactly the object names the control plane
 // authorized, so it cannot enumerate its namespace.
 package remoteagent
@@ -23,8 +23,8 @@ type Config struct {
 	// ListenAddr is the TCP address the TLS tunnel listener binds to (e.g. ":8443").
 	ListenAddr string
 
-	// TLSCertPath / TLSKeyPath are the server certificate and key presented to occ.
-	// The certificate is self-signed by the control plane at provisioning time; occ
+	// TLSCertPath / TLSKeyPath are the server certificate and key presented to riti.
+	// The certificate is self-signed by the control plane at provisioning time; riti
 	// pins it.
 	TLSCertPath string
 	TLSKeyPath  string
@@ -53,7 +53,7 @@ type Config struct {
 
 	// HandshakeTimeout bounds how long the Hello/HelloResult exchange may take.
 	HandshakeTimeout time.Duration
-	// StreamOpenTimeout bounds how long occ may take to send StreamOpen after opening
+	// StreamOpenTimeout bounds how long riti may take to send StreamOpen after opening
 	// a yamux stream.
 	StreamOpenTimeout time.Duration
 	// AuthorizeTimeout bounds a single authorize call to the control plane.

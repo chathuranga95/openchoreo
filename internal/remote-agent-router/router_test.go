@@ -156,7 +156,7 @@ func TestRouterRoutesBySNIAndSplices(t *testing.T) {
 	}
 
 	// The router dialed the backend the registry resolved from the Service, not the
-	// address occ connected to.
+	// address riti connected to.
 	if got := dialer.dialed(); len(got) != 1 || got[0] != testBackend {
 		t.Fatalf("dialed = %v, want [%s]", got, testBackend)
 	}

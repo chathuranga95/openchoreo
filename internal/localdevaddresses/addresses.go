@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package localdevaddresses parses the openriti.dev/local-dev-addresses annotation,
-// which declares the addresses of a (Cluster)ResourceType that occ remote can tunnel.
+// which declares the addresses of a (Cluster)ResourceType that riti remote can tunnel.
 package localdevaddresses
 
 import (

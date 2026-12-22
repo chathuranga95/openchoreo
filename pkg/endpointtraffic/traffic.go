@@ -4,7 +4,7 @@
 // Package endpointtraffic turns the shares a person picks for an Endpoint's
 // backends into weights, and an environment's own split into the
 // backendOverrides of its EndpointReleaseBinding. Every client uses it, so a
-// split saved from occ, MCP or the portal is stored the same way.
+// split saved from riti, MCP or the portal is stored the same way.
 package endpointtraffic
 
 import (

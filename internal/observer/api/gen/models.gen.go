@@ -657,7 +657,7 @@ type AuditLogRecord struct {
 	Surface *string `json:"surface,omitempty"`
 
 	// UserAgent Client-supplied and unverifiable, like `source_ip`. It is the only field
-	// that separates a portal session from occ, CI or an agent, which is what
+	// that separates a portal session from riti, CI or an agent, which is what
 	// makes it worth recording despite being unverifiable.
 	UserAgent *string `json:"user_agent,omitempty"`
 }
@@ -939,7 +939,7 @@ type AuditLogsQueryRequest struct {
 	TimelineInterval *string `json:"timelineInterval,omitempty"`
 
 	// UserAgent Client identifications, matched exactly. Free-text agent strings vary by
-	// version, so `searchPhrase` is usually the better tool for "anything occ"
+	// version, so `searchPhrase` is usually the better tool for "anything riti"
 	// — this filter is for pinning down one exact agent.
 	UserAgent *[]string `json:"user_agent,omitempty"`
 }

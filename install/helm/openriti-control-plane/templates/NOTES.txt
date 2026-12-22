@@ -20,7 +20,7 @@ Port-forward to access the console:
 URLs:
   API:     {{ .Values.openritiApi.config.server.publicUrl | trimSuffix "/" }}
 
-The Backstage portal is not installed. Drive the platform with the occ CLI or the
+The Backstage portal is not installed. Drive the platform with the riti CLI or the
 API above, or run your own portal:
   https://openriti.dev/docs/platform-engineer-guide/backstage-plugins/overview/
 {{- end }}

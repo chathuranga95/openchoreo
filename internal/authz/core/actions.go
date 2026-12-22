@@ -54,7 +54,7 @@ const (
 	ActionDeleteResource  = "resource:delete"
 	ActionConnectResource = "resource:connect"
 	// ActionReadResourceSecrets authorizes reading the VALUES of a resource's
-	// secret-backed outputs, as `occ remote` does to populate a local process. It is
+	// secret-backed outputs, as `riti remote` does to populate a local process. It is
 	// deliberately separate from ActionConnectResource: a tunnel to a database and the
 	// database's password are different grants, and an installation must be able to
 	// give one without the other.

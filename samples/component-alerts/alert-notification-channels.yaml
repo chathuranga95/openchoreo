@@ -20,7 +20,7 @@ spec:
       port: 587                           # Replace with your SMTP port
       # SMTP credentials come from a SecretReference in the channel's namespace. Create it in the
       # observability plane's secret store before applying this file, for example:
-      #   occ secret create generic email-notification-channel-development-smtp-auth \
+      #   riti secret create generic email-notification-channel-development-smtp-auth \
       #     --namespace default --target-plane ClusterObservabilityPlane/default \
       #     --from-literal=username=<smtp-username> --from-literal=password=<smtp-password>
       auth:
@@ -74,7 +74,7 @@ spec:
       # Custom header for webhook authentication (if required). The value comes from a SecretReference
       # in the channel's namespace. Create it in the observability plane's secret store before applying
       # this file, for example:
-      #   occ secret create generic webhook-notification-channel-development-webhook-auth \
+      #   riti secret create generic webhook-notification-channel-development-webhook-auth \
       #     --namespace default --target-plane ClusterObservabilityPlane/default \
       #     --from-literal=api-key=<webhook-api-key>
       X-API-Key:

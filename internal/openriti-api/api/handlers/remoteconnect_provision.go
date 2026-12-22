@@ -45,7 +45,7 @@ const (
 	// fixed name per namespace is unique).
 	remoteAgentName = "openriti-remote-agent"
 	// sniAnnotationKey holds each remote-agent Service's SNI host; the shared remote-connect
-	// SNI router reads it to route occ's connection to this agent. Must match the
+	// SNI router reads it to route riti's connection to this agent. Must match the
 	// router's --sni-annotation (remoteagentrouter.DefaultSNIAnnotationKey).
 	sniAnnotationKey = "openriti.dev/remote-connect-sni"
 	// defaultSNISuffix is appended to the data-plane namespace to form an agent's SNI
@@ -107,11 +107,11 @@ func appendUnique(dst []string, v string) []string {
 	return append(dst, v)
 }
 
-// agentEndpointInfo is what a provisioned remote-agent exposes to occ.
+// agentEndpointInfo is what a provisioned remote-agent exposes to riti.
 type agentEndpointInfo struct {
-	endpoint   string // host:port occ dials
-	caBundle   string // PEM cert occ pins
-	serverName string // SAN occ verifies against
+	endpoint   string // host:port riti dials
+	caBundle   string // PEM cert riti pins
+	serverName string // SAN riti verifies against
 }
 
 // remoteAgentProvisioner imperatively creates/updates a per-project+env remote-agent
@@ -129,7 +129,7 @@ func newRemoteAgentProvisioner(cfg config.RemoteConnectConfig, logger *slog.Logg
 }
 
 // agentSNI derives the agent's SNI host from its data-plane namespace (unique per
-// project+env) plus the configured suffix. occ sends this as the TLS SNI; the shared
+// project+env) plus the configured suffix. riti sends this as the TLS SNI; the shared
 // router uses it to pick this agent; the agent's cert is signed for it.
 func (p *remoteAgentProvisioner) agentSNI(dpNamespace string) string {
 	suffix := p.cfg.SNISuffix
@@ -141,7 +141,7 @@ func (p *remoteAgentProvisioner) agentSNI(dpNamespace string) string {
 
 // ensureAgent applies the remote-agent resources (Deployment + ClusterIP Service + cert
 // Secret, plus the read RBAC when reads is non-empty) into dpNamespace via dpClient (a
-// proxy client to the data plane) and returns the endpoint occ should dial: the shared
+// proxy client to the data plane) and returns the endpoint riti should dial: the shared
 // SNI router's address, plus this agent's SNI + cert. It is idempotent: repeated calls
 // refresh the last-used annotation and reuse the existing cert Secret.
 //
@@ -169,13 +169,13 @@ func (p *remoteAgentProvisioner) ensureAgent(ctx context.Context, dpClient clien
 		return nil, fmt.Errorf("apply remote-agent service: %w", err)
 	}
 
-	// occ dials the shared router endpoint with this agent's SNI; the router does
+	// riti dials the shared router endpoint with this agent's SNI; the router does
 	// TLS-passthrough to this agent, which terminates TLS with the cert below.
 	return &agentEndpointInfo{endpoint: p.cfg.EntrypointAddress, caBundle: certPEM, serverName: sni}, nil
 }
 
 // ensureCertSecret returns the agent's cert, generating a self-signed cert/key pair
-// (SAN = sni) on first use and reusing the stored one until it nears expiry (so occ
+// (SAN = sni) on first use and reusing the stored one until it nears expiry (so riti
 // pins a stable cert). Reissuing is safe: every resolve returns the current cert.
 func (p *remoteAgentProvisioner) ensureCertSecret(ctx context.Context, dpClient client.Client, ns, sni string) (string, error) {
 	secret := &corev1.Secret{}
@@ -205,7 +205,7 @@ func (p *remoteAgentProvisioner) ensureCertSecret(ctx context.Context, dpClient 
 
 	// Write with Create/Update rather than apply so concurrent resolves cannot each
 	// install a different cert: whoever loses the race adopts the stored one, so the
-	// cert occ pins is always the cert the agent pod mounts.
+	// cert riti pins is always the cert the agent pod mounts.
 	if apierrors.IsNotFound(getErr) {
 		if cerr := dpClient.Create(ctx, desired); cerr != nil {
 			if !apierrors.IsAlreadyExists(cerr) {
@@ -563,7 +563,7 @@ func (p *remoteAgentProvisioner) labelSet() map[string]string {
 }
 
 // generateSelfSignedCert produces a PEM cert/key pair with serverName as its SAN,
-// used by the remote-agent as its TLS server cert and pinned by occ.
+// used by the remote-agent as its TLS server cert and pinned by riti.
 // certUsable reports whether a stored cert/key pair can still be served: the pair must
 // load together, carry sni as a SAN, and not be within certRenewBefore of expiry.
 // Anything else is reissued rather than surfaced as an error — a mismatched pair would
@@ -607,7 +607,7 @@ func generateSelfSignedCert(serverName string, now time.Time) (certPEM, keyPEM s
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
-		// Not a CA: occ pins this exact cert as its root, which Go accepts without IsCA.
+		// Not a CA: riti pins this exact cert as its root, which Go accepts without IsCA.
 		IsCA: false,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)

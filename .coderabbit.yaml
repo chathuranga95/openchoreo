@@ -105,8 +105,8 @@ reviews:
         - OpenAPI source: does openapi/openriti-api.yaml (hand-authored, NOT generated from
           the CRD types) need the field to keep the REST contract in sync?
         - MCP: do the handlers in internal/openriti-api/mcphandlers/** surface it?
-        - CLI (occ fsmode): do the field-by-field mappers in internal/occ/fsmode/typed/** and
-          the generator in internal/occ/fsmode/generator/** emit it? These reconstruct specs
+        - CLI (riti fsmode): do the field-by-field mappers in internal/riti/fsmode/typed/** and
+          the generator in internal/riti/fsmode/generator/** emit it? These reconstruct specs
           field by field and have repeatedly dropped new fields (validations, removes,
           dependency resources).
         - Service converters in internal/openriti-api/services/** if they copy specs by field.

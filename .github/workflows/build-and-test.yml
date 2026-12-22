@@ -96,16 +96,16 @@ jobs:
         run: |
           make go.build-multiarch GO_TARGET_PLATFORMS="${{ env.IMAGE_PLATFORMS }}"
 
-          # Build occ for extra platforms (push only)
+          # Build riti for extra platforms (push only)
           if [[ -n "${{ env.CLI_EXTRA_PLATFORMS }}" ]]; then
-            make go.build-multiarch.occ GO_TARGET_PLATFORMS="${{ env.CLI_EXTRA_PLATFORMS }}"
+            make go.build-multiarch.riti GO_TARGET_PLATFORMS="${{ env.CLI_EXTRA_PLATFORMS }}"
           fi
 
-      - name: Upload occ binaries
+      - name: Upload riti binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: occ
-          path: bin/dist/**/occ
+          name: riti
+          path: bin/dist/**/riti
 
       - name: Upload manager binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

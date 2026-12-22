@@ -32,7 +32,7 @@ type Config struct {
 	ClusterGateway ClusterGatewayConfig `koanf:"cluster_gateway"`
 	// Audit defines audit logging settings.
 	Audit AuditConfig `koanf:"audit"`
-	// RemoteConnect defines the `occ remote` resolve endpoint settings.
+	// RemoteConnect defines the `riti remote` resolve endpoint settings.
 	RemoteConnect RemoteConnectConfig `koanf:"remote_connect"`
 
 	// ResourceTree defines how the release resource tree walks from a root

@@ -176,7 +176,7 @@ var _ = Describe("Build From Source Matrix", Ordered, Label("tier3"), func() {
 
 	Context("solo specs", func() {
 		It("workload-auto-generation: build without a workload.yaml lands a Workload+ComponentRelease", func() {
-			// Worker (not service) because `occ workload create` without a
+			// Worker (not service) because `riti workload create` without a
 			// descriptor produces a Workload with zero endpoints, and the
 			// service CCT's CEL validation requires `size(workload.endpoints) > 0`
 			// — it would reject the rendered release. worker requires == 0,

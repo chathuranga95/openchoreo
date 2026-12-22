@@ -283,8 +283,8 @@ func TestNewMiddleware_RecordsMCPClient(t *testing.T) {
 		},
 		{
 			name: "name only",
-			meta: mcp.Meta{mcp.MetaKeyClientInfo: map[string]any{"name": "occ"}},
-			want: map[string]any{audit.MetadataKeyMCPClient: map[string]any{"name": "occ"}},
+			meta: mcp.Meta{mcp.MetaKeyClientInfo: map[string]any{"name": "riti"}},
+			want: map[string]any{audit.MetadataKeyMCPClient: map[string]any{"name": "riti"}},
 		},
 		{name: "no clientInfo", meta: nil, want: nil},
 	}

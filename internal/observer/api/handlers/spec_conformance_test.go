@@ -542,7 +542,7 @@ func TestResponsesConformToSpec(t *testing.T) {
 				Result:      "success",
 				RequestID:   "9c2e5b7f-4a1d-8b4c-3e9f-8b0c2a6d4e22",
 				SourceIP:    "10.42.0.7",
-				UserAgent:   "occ/1.2.0",
+				UserAgent:   "riti/1.2.0",
 				Producer:    "observer",
 				Surface:     "rest",
 				OperationID: "QueryAuditLogs",

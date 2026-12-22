@@ -166,7 +166,7 @@ func TestResolveEndpointAndResource(t *testing.T) {
 	if _, dup := rb.StaticEnv["DB_PORT"]; dup {
 		t.Fatalf("DB_PORT leaked into static env: %+v", rb.StaticEnv)
 	}
-	// The secret-backed value is not in this response at all — it is a fetch key occ
+	// The secret-backed value is not in this response at all — it is a fetch key riti
 	// resolves over the tunnel, which is what keeps the value off the control plane.
 	if len(rb.OmittedSecretEnv) != 0 {
 		t.Fatalf("expected nothing omitted, got %+v", rb.OmittedSecretEnv)

@@ -169,7 +169,7 @@ type Event struct {
 	RequestID    string // Correlation ID linking to the access log line
 	SourceIP     string // Client IP address
 	// UserAgent is client-supplied and unverifiable, like SourceIP. It is the
-	// only field that separates a portal session from occ, CI or an agent.
+	// only field that separates a portal session from riti, CI or an agent.
 	UserAgent         string
 	Producer          string         // Emitting service (e.g., "openriti-api")
 	RequestParameters map[string]any // Published as request.parameters

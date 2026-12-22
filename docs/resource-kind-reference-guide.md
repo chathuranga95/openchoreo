@@ -437,7 +437,7 @@ All spec fields are **immutable** after creation (enforced via `XValidation:rule
 | `owner.projectName` | string | Yes | No | Parent Project |
 | `owner.resourceName` | string | Yes | No | Parent Resource |
 | `environment` | string | Yes | No | Target environment name (immutable) |
-| `resourceRelease` | string | No | Yes | ResourceRelease name to pin. Advanced manually via `occ resource promote` or kubectl edit |
+| `resourceRelease` | string | No | Yes | ResourceRelease name to pin. Advanced manually via `riti resource promote` or kubectl edit |
 | `retainPolicy` | ResourceRetainPolicy | No | Yes | `Delete` or `Retain`. Per-env override; falls back to the (Cluster)ResourceType's `retainPolicy` (default `Delete`) |
 | `resourceTypeEnvironmentConfigs` | RawExtension | No | Yes | Per-environment values validated against `(Cluster)ResourceType.spec.environmentConfigs` |
 
@@ -496,7 +496,7 @@ All spec fields are **immutable** after creation (enforced via `XValidation:rule
 | `ref` | EndpointTypeRef | Yes | The EndpointType or ClusterEndpointType to use |
 | `default` | bool | No | Automatic choice for its protocols. At most one default per protocol, enforced by the webhook |
 
-Clients that create a Component (portal, occ, GitOps tooling) create one `Endpoint` per workload
+Clients that create a Component (portal, riti, GitOps tooling) create one `Endpoint` per workload
 endpoint the developer exposes, from the chosen or default entry, with `spec.owner.componentName`
 set to the component. The Endpoint controller makes that Component the Endpoint's owner, so
 deleting the component deletes its Endpoints. `componentName` is accepted only while every backend

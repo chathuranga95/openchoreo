@@ -40,9 +40,9 @@ spec:
         - name: tools
           emptyDir: {}
       initContainers:
-        - name: copy-occ
+        - name: copy-riti
           image: "{{inputs.parameters.openriti-cli-image}}"
-          command: [sh, -c, "mkdir -p /tools/bin && cp /usr/local/bin/occ /tools/bin/occ"]
+          command: [sh, -c, "mkdir -p /tools/bin && cp /usr/local/bin/riti /tools/bin/riti"]
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -103,7 +103,7 @@ spec:
             WORKLOAD_JSON="${WORK_DIR}/workload-cr.json"
 
             echo ">> Image: ${IMAGE}"
-            echo ">> occ version: $(occ version 2>/dev/null || echo 'unknown')"
+            echo ">> riti version: $(riti version 2>/dev/null || echo 'unknown')"
             echo ">> Descriptor path: ${DESCRIPTOR_PATH}"
             echo ">> Namespace: ${NAMESPACE_NAME}, Project: ${PROJECT_NAME}, Component: ${COMPONENT_NAME}"
             echo ">> Release line: ${RELEASE_LINE:-main}"
@@ -130,7 +130,7 @@ spec:
                 ;;
             esac
 
-            # --- Step 1: Generate workload CR using occ ---
+            # --- Step 1: Generate workload CR using riti ---
             # A run of a release line publishes that line's Workload.
             WORKLOAD_FROM_SOURCE="false"
             if [ -f "${DESCRIPTOR_PATH}/workload.yaml" ]; then
@@ -144,7 +144,7 @@ spec:
               WORKLOAD_FROM_SOURCE="true"
               echo ">> Generating workload CR from workload descriptor"
               cd "${DESCRIPTOR_PATH}"
-              occ workload create \
+              riti workload create \
                 --namespace "${NAMESPACE_NAME}" \
                 --project "${PROJECT_NAME}" \
                 --component "${COMPONENT_NAME}" \
@@ -159,7 +159,7 @@ spec:
             else
               echo ">> Generating default workload CR"
               cd "${DESCRIPTOR_PATH}"
-              occ workload create \
+              riti workload create \
                 --namespace "${NAMESPACE_NAME}" \
                 --project "${PROJECT_NAME}" \
                 --component "${COMPONENT_NAME}" \

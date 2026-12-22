@@ -7,11 +7,11 @@ packages:
   github.com/openriti-platform/openriti/internal/openriti-api/services/authz:
     interfaces:
       Service:
-  github.com/openriti-platform/openriti/internal/occ/resources/client:
+  github.com/openriti-platform/openriti/internal/riti/resources/client:
     interfaces:
       Interface:
         config:
-          dir: "internal/occ/resources/client/mocks"
+          dir: "internal/riti/resources/client/mocks"
           outpkg: mocks
           filename: "client.go"
   github.com/openriti-platform/openriti/internal/authz/core:
@@ -145,7 +145,7 @@ packages:
     interfaces:
       ClientWithResponsesInterface:
         config:
-          dir: "internal/occ/resources/client/mocks"
+          dir: "internal/riti/resources/client/mocks"
           outpkg: mocks
   github.com/openriti-platform/openriti/internal/clients/kubernetes:
     interfaces:

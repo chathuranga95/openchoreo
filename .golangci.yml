@@ -159,7 +159,7 @@ linters:
       - linters:
           - staticcheck
         text: 'SA1019: .*WorkloadEndpoint\)\.(Type|Visibility) is deprecated'
-        path: ^internal/occ/resources/workload/converter\.go$|_test\.go$
+        path: ^internal/riti/resources/workload/converter\.go$|_test\.go$
       - linters:
           - staticcheck
         text: 'SA1019: .*cluster-gateway\.Config\)\.SkipClientCertVerify is deprecated'

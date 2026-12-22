@@ -409,9 +409,9 @@ jobs:
       E2E_BACKSTAGE_IMAGE_TAG: ${{ inputs.backstage_image_tag }}
       E2E_KUBECONTEXT: k3d-openriti-e2e
       UI_BASE_URL: http://openriti.e2e-cp.local:28080
-      # OpenRiti API URL the pkce-login spec points occ at (NOT the Backstage
+      # OpenRiti API URL the pkce-login spec points riti at (NOT the Backstage
       # portal URL above).
-      OCC_CONTROL_PLANE_URL: http://api.e2e-cp.local:28080
+      RITI_CONTROL_PLANE_URL: http://api.e2e-cp.local:28080
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -485,16 +485,16 @@ jobs:
 
       - name: Map e2e hostnames for host processes
         # The browsers resolve *.e2e-cp.local via Chromium host-resolver-rules,
-        # but occ (driven by the pkce-login spec) is a host process and needs
+        # but riti (driven by the pkce-login spec) is a host process and needs
         # real DNS — without this entry the spec self-skips.
         if: steps.ui-suite.outputs.present == 'true'
         run: |
           echo "127.0.0.1 openriti.e2e-cp.local api.e2e-cp.local thunder.e2e-cp.local" | sudo tee -a /etc/hosts
 
-      - name: Build occ CLI
-        # The pkce-login spec spawns bin/occ for the browser-assisted PKCE leg.
+      - name: Build riti CLI
+        # The pkce-login spec spawns bin/riti for the browser-assisted PKCE leg.
         if: steps.ui-suite.outputs.present == 'true'
-        run: make go.build.occ
+        run: make go.build.riti
 
       - name: Install UI test dependencies
         if: steps.ui-suite.outputs.present == 'true'
@@ -643,7 +643,7 @@ jobs:
 
       - name: Map e2e hostnames for host processes
         # Browsers use --host-resolver-rules; this entry covers any host process
-        # (e.g. occ) that resolves via the OS resolver.
+        # (e.g. riti) that resolves via the OS resolver.
         if: steps.ui-suite.outputs.present == 'true'
         run: |
           echo "127.0.0.1 openriti.e2e-cp.local api.e2e-cp.local dex.e2e-cp.local" | sudo tee -a /etc/hosts

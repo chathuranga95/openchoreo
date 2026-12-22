@@ -37,7 +37,7 @@ func (r *Reconciler) findProjectForComponent(ctx context.Context, obj client.Obj
 
 // findProjectForProjectReleaseBinding maps a ProjectReleaseBinding to its
 // owner Project via spec.owner.projectName. Deliberately not an Owns watch:
-// externally authored bindings (console, occ, API, GitOps) carry no
+// externally authored bindings (console, riti, API, GitOps) carry no
 // OwnerReference, but the Project controller must still reconcile to seed
 // their empty projectRelease pins.
 func (r *Reconciler) findProjectForProjectReleaseBinding(ctx context.Context, obj client.Object) []ctrl.Request {

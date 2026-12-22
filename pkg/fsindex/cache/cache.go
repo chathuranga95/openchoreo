@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	DirName      = ".occ"
+	DirName      = ".riti"
 	IndexFile    = "index.json"
 	MetadataFile = "metadata.json"
 )

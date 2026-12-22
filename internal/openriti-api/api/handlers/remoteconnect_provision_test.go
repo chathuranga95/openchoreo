@@ -60,7 +60,7 @@ func TestGenerateSelfSignedCert(t *testing.T) {
 	if len(cert.DNSNames) != 1 || cert.DNSNames[0] != "myproj-dev.remote-connect" {
 		t.Fatalf("unexpected SANs: %v", cert.DNSNames)
 	}
-	// occ pins the cert and verifies against the SNI it was told to use.
+	// riti pins the cert and verifies against the SNI it was told to use.
 	pool := x509.NewCertPool()
 	pool.AddCert(cert)
 	if _, err := cert.Verify(x509.VerifyOptions{DNSName: "myproj-dev.remote-connect", Roots: pool}); err != nil {
@@ -147,7 +147,7 @@ func TestAgentCertIsNotACA(t *testing.T) {
 		t.Error("agent serving cert must not carry KeyUsageCertSign")
 	}
 
-	// A real handshake with occ's pinning config must still succeed.
+	// A real handshake with riti's pinning config must still succeed.
 	srvCert, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
 	if err != nil {
 		t.Fatalf("keypair: %v", err)
@@ -230,7 +230,7 @@ func certTestProvisioner(now time.Time) *remoteAgentProvisioner {
 }
 
 // TestEnsureCertSecretCertLifecycle covers reuse vs reissue: without reissue a long-lived
-// agent would eventually serve an expired cert and occ would fail closed.
+// agent would eventually serve an expired cert and riti would fail closed.
 func TestEnsureCertSecretCertLifecycle(t *testing.T) {
 	const ns = "dp-default-proj-development"
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
@@ -307,7 +307,7 @@ func TestEnsureCertSecretCertLifecycle(t *testing.T) {
 
 // TestEnsureCertSecretAdoptsConcurrentWinner: when another resolve creates the Secret
 // between our Get and our write, we must return the stored cert, not the one we
-// generated — occ pins what it is handed, and the pod mounts what is stored.
+// generated — riti pins what it is handed, and the pod mounts what is stored.
 func TestEnsureCertSecretAdoptsConcurrentWinner(t *testing.T) {
 	const ns = "dp-default-race-development"
 	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)

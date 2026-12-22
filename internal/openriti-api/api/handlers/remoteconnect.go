@@ -44,14 +44,14 @@ import (
 // declared dependencies against provider status, provisions (or refreshes) the
 // per-project+env remote-agent (Deployment + dedicated L4 Service) in the data plane, and
 // returns connection targets, a short-lived capability, and the remote-agent's L4 endpoint.
-// occ dials that endpoint directly and presents the capability; the
+// riti dials that endpoint directly and presents the capability; the
 // remote-agent authorizes each stream via RemoteConnectAuthorizeHandler (the byte path never
 // traverses the control plane). The signing key stays on the control plane — the agent
 // holds none.
 //
 // Values behind a Secret/ConfigMap reference are emitted as fetch grants, not values:
 // the control plane signs the coordinates and the remote-agent reads them in the data
-// plane, returning each value to occ over the tunnel. Secret material therefore never
+// plane, returning each value to riti over the tunnel. Secret material therefore never
 // enters a control-plane response.
 type RemoteConnectHandler struct {
 	k8sClient           client.Client
@@ -159,7 +159,7 @@ func providerKey(project, component string) string { return project + "/" + comp
 // keyed by "project/component".
 //
 // Authorization is per dependency, never on the caller's own component: that identity
-// comes from a local workload file and by design need not exist yet — `occ remote` is
+// comes from a local workload file and by design need not exist yet — `riti remote` is
 // used to test a component before its first deploy, and to try dependencies that have
 // not been committed. So "may this role reach this dependency" is the only meaningful
 // question, and a self-declared consumer adds nothing to it.
@@ -375,7 +375,7 @@ func (h *RemoteConnectHandler) resolve(ctx context.Context, req remoteconnect.Re
 
 	// dpNamespaceFor names the data-plane namespace a target's remote-agent lives in — the
 	// provider's project+env namespace, so the agent dials its dependency from within
-	// the dependency's own namespace. It doubles as the agent ID occ routes on.
+	// the dependency's own namespace. It doubles as the agent ID riti routes on.
 	dpNamespaceFor := func(project string) string {
 		return dpkubernetes.GenerateK8sNameWithLengthLimit(
 			dpkubernetes.MaxNamespaceNameLength, "dp", req.Namespace, project, req.Environment)
@@ -437,7 +437,7 @@ func (h *RemoteConnectHandler) resolve(ctx context.Context, req remoteconnect.Re
 	seenRefs := make(map[string]bool, len(req.Resources))
 	for _, dep := range req.Resources {
 		// One ref contributes one set of bindings however many times it is declared;
-		// deduping here (not just per target key) keeps occ from seeing the same
+		// deduping here (not just per target key) keeps riti from seeing the same
 		// resource twice and reporting a bogus "set by multiple workloads" clash.
 		if seenRefs[dep.Ref] {
 			h.logger.Warn("remote-connect: duplicate resource dependency ignored", "ref", dep.Ref)
@@ -519,7 +519,7 @@ func (h *RemoteConnectHandler) resolve(ctx context.Context, req remoteconnect.Re
 	}
 
 	// Provision (or refresh) one remote-agent per distinct provider project+env namespace
-	// the targets point at; occ dials each directly. Provisioning is idempotent, so an
+	// the targets point at; riti dials each directly. Provisioning is idempotent, so an
 	// agent already serving another session is simply reused (its last-used annotation
 	// refreshes). A nil provisioner (resolution-only unit tests) skips provisioning.
 	// Every dependency for the environment shares one data plane (Environment has one
@@ -588,7 +588,7 @@ func (h *RemoteConnectHandler) TouchAgent(ctx context.Context, namespace, env, d
 }
 
 // resolveRemoteConnectPlane resolves the data plane serving env, reusing the same
-// DataPlane/ClusterDataPlane mapping ExecHandler uses for `occ exec`.
+// DataPlane/ClusterDataPlane mapping ExecHandler uses for `riti exec`.
 func (h *RemoteConnectHandler) resolveRemoteConnectPlane(ctx context.Context, ns, envName string) (*controller.DataPlaneResult, error) {
 	env := &openritiv1alpha1.Environment{}
 	if err := h.k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: envName}, env); err != nil {
@@ -641,7 +641,7 @@ type resolvedResource struct {
 	targets  []remoteconnect.Target
 	renders  []*remoteconnect.ResourceRender
 	bindings remoteconnect.ResourceBindings
-	// grants are the ref-backed outputs occ may fetch over the tunnel. AgentNamespace
+	// grants are the ref-backed outputs riti may fetch over the tunnel. AgentNamespace
 	// is left empty here and stamped by the caller, which owns the namespace mapping.
 	grants []remoteconnect.SecretGrant
 	// unconnectable reports endpoints that are declared but have no address to dial.
@@ -848,7 +848,7 @@ type fetchPolicy struct {
 
 // grant resolves one ref-backed output into a fetch grant, or returns the reason it
 // cannot be fetched. A grant is recorded on the resolvedResource so the caller can sign
-// it into the capability; the reason is phrased for the developer reading occ's output.
+// it into the capability; the reason is phrased for the developer reading riti's output.
 //
 // Unlike the tunnel path, these reasons are specific rather than collapsed into
 // unavailableReason: reaching here means the caller is already authorized to connect to

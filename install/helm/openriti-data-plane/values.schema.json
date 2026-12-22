@@ -911,7 +911,7 @@
     },
     "remoteAgentRouter": {
       "additionalProperties": false,
-      "description": "remote-connect SNI router: a single per-data-plane L4 entrypoint for `occ remote`.\nIt SNI-routes each occ tunnel to the matching per-project+env remote-agent\n(TLS terminates at the agent, not here). One exposed port for all agents.",
+      "description": "remote-connect SNI router: a single per-data-plane L4 entrypoint for `riti remote`.\nIt SNI-routes each riti tunnel to the matching per-project+env remote-agent\n(TLS terminates at the agent, not here). One exposed port for all agents.",
       "properties": {
         "enabled": {
           "default": false,
@@ -947,7 +947,7 @@
         },
         "listenPort": {
           "default": 8443,
-          "description": "L4 port the router listens on (occ dials this via the Service below).",
+          "description": "L4 port the router listens on (riti dials this via the Service below).",
           "title": "listenPort",
           "type": "integer"
         },

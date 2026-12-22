@@ -17,11 +17,11 @@ import (
 // overflowing a time.Duration.
 const maxSessionSecondsCeiling = int64(math.MaxInt64) / int64(time.Second)
 
-// RemoteConnectConfig configures the `occ remote` resolve/authorize endpoints, the signed
+// RemoteConnectConfig configures the `riti remote` resolve/authorize endpoints, the signed
 // capability they issue, and the per-project+env remote-agent the control plane
 // provisions into the data plane. The capability is minted by
 // openriti-api and verified by its own authorize endpoint (the remote-agent holds no
-// key); the byte path runs occ -> remote-agent L4 Service directly. When disabled,
+// key); the byte path runs riti -> remote-agent L4 Service directly. When disabled,
 // none of these endpoints are served.
 type RemoteConnectConfig struct {
 	// Enabled controls whether the remote-connect resolve and authorize endpoints are
@@ -42,14 +42,14 @@ type RemoteConnectConfig struct {
 	// revocation window for a credential read, and is worth setting shorter than the
 	// dial TTL. Zero falls back to TTLSeconds.
 	SecretTTLSeconds int `koanf:"secret_ttl_seconds"`
-	// MaxSessionSeconds bounds the total life of one `occ remote` session across
+	// MaxSessionSeconds bounds the total life of one `riti remote` session across
 	// renewals, measured from its first resolve. Hygiene for forgotten sessions rather
 	// than an access control: every renewal re-runs authorization, and a refused client
 	// can start a new session. Zero means unbounded.
 	MaxSessionSeconds int `koanf:"max_session_seconds"`
 	// SecretsEnabled allows resolve to sign secret grants at all. An operator kill
 	// switch independent of policy: with it off, no capability authorizes reading a
-	// value, whatever roles grant, and `occ remote` behaves as it did before secret
+	// value, whatever roles grant, and `riti remote` behaves as it did before secret
 	// resolution existed.
 	SecretsEnabled bool `koanf:"secrets_enabled"`
 
@@ -62,7 +62,7 @@ type RemoteConnectConfig struct {
 	// AgentListenPort is the TLS tunnel port the remote-agent listens on (ClusterIP
 	// Service targets it; the shared SNI router forwards to it).
 	AgentListenPort int `koanf:"agent_listen_port"`
-	// AgentMaxSessions caps concurrent `occ remote` sessions one provisioned
+	// AgentMaxSessions caps concurrent `riti remote` sessions one provisioned
 	// remote-agent serves. Zero means unlimited.
 	AgentMaxSessions int `koanf:"agent_max_sessions"`
 	// AgentAuthorizeRate caps the sustained authorize calls per second one remote-agent
@@ -72,7 +72,7 @@ type RemoteConnectConfig struct {
 	// before AgentAuthorizeRate applies.
 	AgentAuthorizeBurst int `koanf:"agent_authorize_burst"`
 	// EntrypointAddress is the "host:port" of the shared remote-connect SNI router that
-	// occ dials — a single per-data-plane L4 entrypoint that routes to each agent by
+	// riti dials — a single per-data-plane L4 entrypoint that routes to each agent by
 	// SNI. resolve returns this as the agent endpoint for every project+env.
 	EntrypointAddress string `koanf:"entrypoint_address"`
 	// SNISuffix is appended to the data-plane namespace to form each agent's SNI host
@@ -126,10 +126,10 @@ func (c *RemoteConnectConfig) CapabilityTTL(withSecrets bool) time.Duration {
 const renewMargin = 60 * time.Second
 
 // minRenewAfter floors the renewal interval so a misconfigured TTL pair cannot ask every
-// connected occ to resolve continuously.
+// connected riti to resolve continuously.
 const minRenewAfter = 10 * time.Second
 
-// RenewAfter returns how long occ should wait before renewing a capability with this
+// RenewAfter returns how long riti should wait before renewing a capability with this
 // lifetime. The cadence has to beat two deadlines: the capability's own expiry, and
 // ReaperTTL, since a resolve is what refreshes a remote-agent once a session's streams
 // have gone quiet. Two thirds of the lifetime leaves the remaining third for retries.

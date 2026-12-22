@@ -39,7 +39,7 @@ const (
 const (
 	// ReasonResourceReleaseNotSet indicates the binding has no
 	// spec.resourceRelease pin yet. The pin is advanced externally via
-	// `occ resource promote` or `kubectl edit`.
+	// `riti resource promote` or `kubectl edit`.
 	ReasonResourceReleaseNotSet controller.ConditionReason = "ResourceReleaseNotSet"
 
 	// ReasonResourceReleaseNotFound indicates the referenced ResourceRelease

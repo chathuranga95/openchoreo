@@ -767,7 +767,7 @@ func registerTools(s *mcpsdk.Server, handler *MCPHandler) {
 					"recorded value is the proxy"),
 			"user_agent": arrayProperty(
 				"Client identifications, matched exactly. Agent strings vary by version, so " +
-					"search_phrase is usually the better tool for 'anything occ'"),
+					"search_phrase is usually the better tool for 'anything riti'"),
 
 			"search_phrase": stringProperty("Free text to match within the record"),
 			"limit":         auditLimitProperty(),

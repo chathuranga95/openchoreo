@@ -2163,7 +2163,7 @@ components:
           maxItems: 20
           description: |
             Client identifications, matched exactly. Free-text agent strings vary by
-            version, so `searchPhrase` is usually the better tool for "anything occ"
+            version, so `searchPhrase` is usually the better tool for "anything riti"
             — this filter is for pinning down one exact agent.
           items:
             type: string
@@ -2554,9 +2554,9 @@ components:
           type: string
           description: |
             Client-supplied and unverifiable, like `source_ip`. It is the only field
-            that separates a portal session from occ, CI or an agent, which is what
+            that separates a portal session from riti, CI or an agent, which is what
             makes it worth recording despite being unverifiable.
-          example: occ/1.2.0
+          example: riti/1.2.0
         producer:
           type: string
           description: Emitting service.

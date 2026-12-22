@@ -16,7 +16,7 @@ import (
 
 // seedBindingPins fills spec.projectRelease on every ProjectReleaseBinding of
 // the project whose pin is empty, using status.latestRelease. An empty pin
-// means "seed once with the project's latest release": clients (console, occ,
+// means "seed once with the project's latest release": clients (console, riti,
 // API) create bindings without a pin because the first ProjectRelease name is
 // not knowable at creation time (it embeds a controller-computed hash). A
 // non-empty pin is never touched — advancing it (promotion) stays external.

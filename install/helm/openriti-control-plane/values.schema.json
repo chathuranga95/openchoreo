@@ -3748,7 +3748,7 @@
             },
             "remoteConnect": {
               "additionalProperties": false,
-              "description": "`occ remote` remote-connect: resolve/authorize endpoints + the per-project+env remote-agent the control plane provisions into the data plane.",
+              "description": "`riti remote` remote-connect: resolve/authorize endpoints + the per-project+env remote-agent the control plane provisions into the data plane.",
               "properties": {
                 "agentAuthorizeBurst": {
                   "default": 40,
@@ -3805,7 +3805,7 @@
                 },
                 "agentMaxSessions": {
                   "default": 64,
-                  "description": "Concurrent `occ remote` sessions one provisioned remote-agent will serve. One\nagent is shared by every session for a project+env, so this bounds what a single\nproject can cost its data plane. Sessions beyond the cap are refused with a\nreason occ prints, rather than queued. 0 means unlimited.\n",
+                  "description": "Concurrent `riti remote` sessions one provisioned remote-agent will serve. One\nagent is shared by every session for a project+env, so this bounds what a single\nproject can cost its data plane. Sessions beyond the cap are refused with a\nreason riti prints, rather than queued. 0 means unlimited.\n",
                   "minimum": 0,
                   "title": "agentMaxSessions",
                   "type": "integer"
@@ -3830,13 +3830,13 @@
                 },
                 "entrypointAddress": {
                   "default": "",
-                  "description": "host:port of the shared remote-connect SNI router that occ dials, as reachable from a\ndeveloper machine (one per data plane; see the openriti-data-plane chart's\nremoteAgentRouter). Required when enabled; no default, as it is site-specific.\n",
+                  "description": "host:port of the shared remote-connect SNI router that riti dials, as reachable from a\ndeveloper machine (one per data plane; see the openriti-data-plane chart's\nremoteAgentRouter). Required when enabled; no default, as it is site-specific.\n",
                   "title": "entrypointAddress",
                   "type": "string"
                 },
                 "generateSigningKey": {
                   "default": true,
-                  "description": "Generate the Ed25519 capability signing key into signingKeySecretName, reusing\nan existing secret on upgrade. Set false to manage the secret yourself; it must\nthen already exist, or openriti-api will not start.\nReuse relies on a cluster lookup, which is unavailable to client-side renderers\n(helm template, Argo CD without server-side lookup) — those regenerate the key on\nevery render, invalidating live `occ remote` sessions. Manage the secret yourself\nin those setups.\n",
+                  "description": "Generate the Ed25519 capability signing key into signingKeySecretName, reusing\nan existing secret on upgrade. Set false to manage the secret yourself; it must\nthen already exist, or openriti-api will not start.\nReuse relies on a cluster lookup, which is unavailable to client-side renderers\n(helm template, Argo CD without server-side lookup) — those regenerate the key on\nevery render, invalidating live `riti remote` sessions. Manage the secret yourself\nin those setups.\n",
                   "title": "generateSigningKey",
                   "type": "boolean"
                 },
@@ -3854,7 +3854,7 @@
                 },
                 "maxSessionSeconds": {
                   "default": 43200,
-                  "description": "Total length one `occ remote` session may reach across renewals, measured from\nits first resolve. Every renewal re-runs the full authorization check, so the\nrevocation window stays the renewal interval however long a session runs. This\nbounds a forgotten session rather than acting as an access control, and a\nrefused session can always be restarted. Must be at least ttlSeconds, or the\nfirst renewal of every session is refused. 0 means unbounded.\n",
+                  "description": "Total length one `riti remote` session may reach across renewals, measured from\nits first resolve. Every renewal re-runs the full authorization check, so the\nrevocation window stays the renewal interval however long a session runs. This\nbounds a forgotten session rather than acting as an access control, and a\nrefused session can always be restarted. Must be at least ttlSeconds, or the\nfirst renewal of every session is refused. 0 means unbounded.\n",
                   "minimum": 0,
                   "title": "maxSessionSeconds",
                   "type": "integer"
@@ -3880,7 +3880,7 @@
                 },
                 "secretsEnabled": {
                   "default": true,
-                  "description": "Allow `occ remote` to resolve secret- and configmap-backed dependency values.\nThe remote-agent reads them in the data plane and returns them over the tunnel, so\nthey never pass through openriti-api. Reading a secret additionally requires\nthe resource:read-secrets action, so this is an operator kill switch independent\nof role configuration: with it off, no capability authorizes a read whatever the\nroles grant.\n",
+                  "description": "Allow `riti remote` to resolve secret- and configmap-backed dependency values.\nThe remote-agent reads them in the data plane and returns them over the tunnel, so\nthey never pass through openriti-api. Reading a secret additionally requires\nthe resource:read-secrets action, so this is an operator kill switch independent\nof role configuration: with it off, no capability authorizes a read whatever the\nroles grant.\n",
                   "title": "secretsEnabled",
                   "type": "boolean"
                 },

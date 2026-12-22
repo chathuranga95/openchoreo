@@ -54,13 +54,13 @@ kubectl get clustertrait observability-alert-rule
 
 Platform Engineers configure notification channels once per environment (email/webhook) and reuse them across all alert rules in that environment.
 
-1. Create the secrets the notification channels reference. A channel's `secretKeyRef` names a `SecretReference` in the channel's namespace and one of its keys, and the value is synced from the secret store of the environment's observability plane. Create them with `occ` (this needs the secret management API enabled, `features.secretManagement.enabled` in the control plane chart, and a `secretStoreRef` on the observability plane):
+1. Create the secrets the notification channels reference. A channel's `secretKeyRef` names a `SecretReference` in the channel's namespace and one of its keys, and the value is synced from the secret store of the environment's observability plane. Create them with `riti` (this needs the secret management API enabled, `features.secretManagement.enabled` in the control plane chart, and a `secretStoreRef` on the observability plane):
    ```bash
-   occ secret create generic email-notification-channel-development-smtp-auth \
+   riti secret create generic email-notification-channel-development-smtp-auth \
      --namespace default --target-plane ClusterObservabilityPlane/default \
      --from-literal=username=<smtp-username> --from-literal=password=<smtp-password>
 
-   occ secret create generic webhook-notification-channel-development-webhook-auth \
+   riti secret create generic webhook-notification-channel-development-webhook-auth \
      --namespace default --target-plane ClusterObservabilityPlane/default \
      --from-literal=api-key=<webhook-api-key>
    ```

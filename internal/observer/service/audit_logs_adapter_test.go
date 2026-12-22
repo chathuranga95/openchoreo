@@ -54,7 +54,7 @@ func fullAuditLogsParams() observability.AuditLogsParams {
 		RequestIDs:        []string{"req-1"},
 		EventIDs:          []string{"evt-1"},
 		SourceIPs:         []string{"10.42.0.7"},
-		UserAgents:        []string{"occ/1.2.0"},
+		UserAgents:        []string{"riti/1.2.0"},
 		SearchPhrase:      "reconcile",
 		Limit:             50,
 		SortOrder:         "asc",
@@ -121,7 +121,7 @@ func TestLogsAdapter_GetAuditLogs_RequestContract(t *testing.T) {
 	assert.Equal(t, []any{"req-1"}, gotBody["request_id"])
 	assert.Equal(t, []any{"evt-1"}, gotBody["event_id"])
 	assert.Equal(t, []any{"10.42.0.7"}, gotBody["source_ip"])
-	assert.Equal(t, []any{"occ/1.2.0"}, gotBody["user_agent"])
+	assert.Equal(t, []any{"riti/1.2.0"}, gotBody["user_agent"])
 	assert.Equal(t, "reconcile", gotBody["searchPhrase"])
 	assert.Equal(t, float64(50), gotBody["limit"])
 	assert.Equal(t, "asc", gotBody["sortOrder"])
@@ -166,7 +166,7 @@ func TestLogsAdapter_GetAuditLogs_MapsResponse(t *testing.T) {
 				"entitlements": map[string]any{"groups": []any{"platform-engineer"}},
 			},
 			"action": "create_project", "category": "management", "result": "success",
-			"request_id": "req-1", "source_ip": "10.42.0.7", "user_agent": "occ/1.2.0",
+			"request_id": "req-1", "source_ip": "10.42.0.7", "user_agent": "riti/1.2.0",
 			"producer": "openriti-api", "surface": "rest", "operation_id": "CreateProject",
 			"http":     map[string]any{"method": "POST", "path": "/api/v1/namespaces/default/projects"},
 			"resource": map[string]any{"type": "project", "namespace": "default", "release_line": "next", "name": "payments"},
@@ -202,7 +202,7 @@ func TestLogsAdapter_GetAuditLogs_MapsResponse(t *testing.T) {
 	assert.Equal(t, "https://idp.example.com", rec.Actor.Issuer)
 	assert.Equal(t, "a3f9c1d2", rec.Actor.SessionID)
 	assert.Equal(t, map[string][]string{"groups": {"platform-engineer"}}, rec.Actor.Entitlements)
-	assert.Equal(t, "occ/1.2.0", rec.UserAgent)
+	assert.Equal(t, "riti/1.2.0", rec.UserAgent)
 	assert.Equal(t, "rest", rec.Surface)
 	require.NotNil(t, rec.HTTP)
 	assert.Equal(t, "POST", rec.HTTP.Method)

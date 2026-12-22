@@ -9,8 +9,8 @@ test/
 ├── e2e/        Go (Ginkgo) end-to-end tests — `make e2e`
 │   ├── e2e_suite_test.go   Suite entry point; requires --e2e.kubecontext
 │   ├── e2e_test.go         Tier-1 platform health checks (all pods running)
-│   ├── suites/             One package per feature area (authz, build, gateway, gitops, mcp, observability, occ, secrets, …)
-│   ├── framework/          Test helpers: kubectl, occ, gitea, flux, gateway, port-forwarding, waits, MCP client, fixtures
+│   ├── suites/             One package per feature area (authz, build, gateway, gitops, mcp, observability, riti, secrets, …)
+│   ├── framework/          Test helpers: kubectl, riti, gitea, flux, gateway, port-forwarding, waits, MCP client, fixtures
 │   ├── fixtures/           Shared test data (alert rules, build sources)
 │   ├── cmd/tier3-fixtures/ One-shot setup binary that seeds tier-3 build sources before the suite runs
 │   └── k3d/                Cluster bring-up config: k3d config, Helm value overlays, plane registrations, CoreDNS and secret-store manifests

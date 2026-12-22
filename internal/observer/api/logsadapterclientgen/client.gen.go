@@ -523,7 +523,7 @@ type AuditLogRecord struct {
 	Surface *string `json:"surface,omitempty"`
 
 	// UserAgent Client-supplied and unverifiable, like `source_ip`. The only field that
-	// separates a portal session from occ, CI or an agent.
+	// separates a portal session from riti, CI or an agent.
 	UserAgent *string `json:"user_agent,omitempty"`
 }
 

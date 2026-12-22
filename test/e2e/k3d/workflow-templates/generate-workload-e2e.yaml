@@ -119,7 +119,7 @@ spec:
             mount_program = "/usr/bin/fuse-overlayfs"
             EOF
 
-            # --- Step 1: Generate workload CR using occ ---
+            # --- Step 1: Generate workload CR using riti ---
             WORKLOAD_FROM_SOURCE="false"
             if [ -f "${DESCRIPTOR_PATH}/workload.yaml" ]; then
               case "$(readlink -f -- "${DESCRIPTOR_PATH}/workload.yaml")" in

@@ -45,7 +45,7 @@ type Config struct {
 type AgentConfig struct {
 	// ListenAddr is the TCP address the TLS tunnel listener binds to.
 	ListenAddr string `koanf:"listen_addr"`
-	// TLSCertPath / TLSKeyPath are the server certificate and key presented to occ.
+	// TLSCertPath / TLSKeyPath are the server certificate and key presented to riti.
 	TLSCertPath string `koanf:"tls_cert_path"`
 	TLSKeyPath  string `koanf:"tls_key_path"`
 	// Namespace is the agent's own data-plane namespace, sent in heartbeats so the
@@ -57,7 +57,7 @@ type AgentConfig struct {
 	MaxSessions int `koanf:"max_sessions"`
 	// HandshakeTimeout bounds the Hello/HelloResult exchange.
 	HandshakeTimeout time.Duration `koanf:"handshake_timeout"`
-	// StreamOpenTimeout bounds how long occ may take to send StreamOpen.
+	// StreamOpenTimeout bounds how long riti may take to send StreamOpen.
 	StreamOpenTimeout time.Duration `koanf:"stream_open_timeout"`
 	// DialTimeout bounds dialing an upstream dependency target.
 	DialTimeout time.Duration `koanf:"dial_timeout"`

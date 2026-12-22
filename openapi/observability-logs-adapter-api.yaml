@@ -1844,7 +1844,7 @@ components:
           type: string
           description: |
             Client-supplied and unverifiable, like `source_ip`. The only field that
-            separates a portal session from occ, CI or an agent.
+            separates a portal session from riti, CI or an agent.
         producer:
           type: string
           description: Emitting service, e.g. `openriti-api`

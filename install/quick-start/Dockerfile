@@ -45,14 +45,14 @@ RUN curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar
   k3d completion bash > /etc/bash_completion.d/k3d && \
   rm /tmp/k3d /tmp/k3d.checksums
 
-# Copy occ binary
-COPY bin/dist/${TARGETOS}/${TARGETARCH}/occ /usr/local/bin/occ
+# Copy riti binary
+COPY bin/dist/${TARGETOS}/${TARGETARCH}/riti /usr/local/bin/riti
 
-# Create user and generate occ completion
+# Create user and generate riti completion
 RUN adduser -D -h ${USER_HOME} -s /bin/bash openriti && \
     echo "openriti ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/openriti && \
     chmod 0440 /etc/sudoers.d/openriti && \
-    /usr/local/bin/occ completion bash > /etc/bash_completion.d/occ
+    /usr/local/bin/riti completion bash > /etc/bash_completion.d/riti
 
 # Copy all configs and scripts in one go
 COPY install/ /tmp/install/
@@ -70,7 +70,7 @@ RUN cp /tmp/install/quick-start/.bash_profile ${USER_HOME}/.bash_profile && \
     cp /tmp/install/quick-start/.helpers.sh ${USER_HOME}/.helpers.sh && \
     cp /tmp/install/quick-start/check-status.sh ${USER_HOME}/check-status.sh && \
     cp /tmp/install/quick-start/validate-installation.sh ${USER_HOME}/validate-installation.sh && \
-    cp /tmp/install/quick-start/occ-login.sh ${USER_HOME}/occ-login.sh && \
+    cp /tmp/install/quick-start/riti-login.sh ${USER_HOME}/riti-login.sh && \
     cp /tmp/install/quick-start/deploy-react-starter.sh ${USER_HOME}/deploy-react-starter.sh && \
     cp /tmp/install/quick-start/deploy-gcp-demo.sh ${USER_HOME}/deploy-gcp-demo.sh && \
     cp /tmp/install/quick-start/build-deploy-greeter.sh ${USER_HOME}/build-deploy-greeter.sh && \

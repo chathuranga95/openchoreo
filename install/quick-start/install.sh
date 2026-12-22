@@ -165,14 +165,14 @@ if [[ "$ENABLE_OBSERVABILITY" == "true" ]]; then
     configure_observabilityplane_reference
 fi
 
-# Step 12: Configure OCC CLI login (non-fatal, Thunder may need time to start)
-if [[ -f "${SCRIPT_DIR}/occ-login.sh" ]]; then
-    if ! bash "${SCRIPT_DIR}/occ-login.sh"; then
-        log_warning "OCC CLI login setup failed (Thunder may not be ready yet)"
-        log_info "You can retry later: bash occ-login.sh"
+# Step 12: Configure riti CLI login (non-fatal, Thunder may need time to start)
+if [[ -f "${SCRIPT_DIR}/riti-login.sh" ]]; then
+    if ! bash "${SCRIPT_DIR}/riti-login.sh"; then
+        log_warning "riti CLI login setup failed (Thunder may not be ready yet)"
+        log_info "You can retry later: bash riti-login.sh"
     fi
 else
-    log_warning "occ-login.sh not found, skipping OCC CLI login"
+    log_warning "riti-login.sh not found, skipping riti CLI login"
 fi
 
 THUNDER_ADMIN_PASSWORD=$(kubectl get secret -n "$THUNDER_NS" thunder-admin-credentials \
@@ -193,7 +193,7 @@ log_info "      Username: admin"
 log_info "      Password: ${THUNDER_ADMIN_PASSWORD:-<not found; check the thunder-admin-credentials Secret in the $THUNDER_NS namespace>}"
 echo ""
 log_info "Platform users (ThunderID):"
-log_info "  These back the portal, the occ CLI and the MCP clients alike."
+log_info "  These back the portal, the riti CLI and the MCP clients alike."
 log_info "      Admin:"
 log_info "        Username: admin@openriti.dev"
 log_info "        Password: Admin@123"
@@ -207,11 +207,11 @@ log_info "      SRE:"
 log_info "        Username: sre@openriti.dev"
 log_info "        Password: SRE@123"
 echo ""
-log_info "OCC CLI Login:"
+log_info "riti CLI Login:"
 log_info "  Run the following commands to login:"
-log_info "    source .occ-credentials"
-log_info "    occ config controlplane update default --url http://api.openriti.localhost:8080"
-log_info "    occ login --client-credentials"
+log_info "    source .riti-credentials"
+log_info "    riti config controlplane update default --url http://api.openriti.localhost:8080"
+log_info "    riti login --client-credentials"
 echo ""
 log_info "Next Steps:"
 log_info "  Deploy sample applications:"

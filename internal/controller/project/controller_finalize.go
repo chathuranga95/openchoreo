@@ -214,7 +214,7 @@ func (r *Reconciler) deleteResourcesAndWait(ctx context.Context, project *openri
 // deleteProjectReleaseBindingsAndWait checks if any ProjectReleaseBindings of this
 // Project still exist, and deletes them if they exist. Bindings are matched by
 // spec.owner.projectName regardless of author or OwnerReference: externally
-// authored bindings (console, occ, API, GitOps) carry no owner reference, and a
+// authored bindings (console, riti, API, GitOps) carry no owner reference, and a
 // binding without its project is meaningless (the owner tuple is immutable).
 // Deleting a binding tears down its downstream state via the K8s GC walking the
 // binding's RenderedRelease to the applied manifests.

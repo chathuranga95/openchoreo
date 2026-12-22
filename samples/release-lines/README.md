@@ -23,16 +23,16 @@ The component uses the default `deployment/service` type and `dockerfile-builder
 kubectl apply -f samples/release-lines/release-lines.yaml
 ```
 
-`occ apply -f samples/release-lines/release-lines.yaml` works too. It sends each ReleaseLine to the component named in its `spec.owner`.
+`riti apply -f samples/release-lines/release-lines.yaml` works too. It sends each ReleaseLine to the component named in its `spec.owner`.
 
 ## Build each line
 
 ```bash
-occ component workflow run hello --namespace default
+riti component workflow run hello --namespace default
 ```
 
 ```bash
-occ component workflow run hello --release-line next --namespace default
+riti component workflow run hello --release-line next --namespace default
 ```
 
 The first run builds the main line, the same as for any component, and `--release-line main` does the same. The second builds the `release-lines-next` branch. Each run creates or updates its line's Workload from the branch's `workload.yaml`, and the line deploys to the first environment of the pipeline.
@@ -46,29 +46,29 @@ Each line keeps its own Workload. A line inherits the component's spec, meaning 
 ## List the lines of a component
 
 ```bash
-occ component releaseline list hello --namespace default
+riti component releaseline list hello --namespace default
 ```
 
 ```bash
 kubectl get releaselines -n default --field-selector spec.owner.componentName=hello
 ```
 
-`occ` and the API server list `main` first, described from the bindings without a release line, then the ReleaseLines. `kubectl` shows only the ReleaseLines, since `main` has no object. `occ` lists one row per line and environment, with the bound release and whether the binding is ready. The API server serves the same list at `GET /api/v1/namespaces/default/components/hello/releaselines`.
+`riti` and the API server list `main` first, described from the bindings without a release line, then the ReleaseLines. `kubectl` shows only the ReleaseLines, since `main` has no object. `riti` lists one row per line and environment, with the bound release and whether the binding is ready. The API server serves the same list at `GET /api/v1/namespaces/default/components/hello/releaselines`.
 
 ## Manage a line
 
 Show one line, including its status per environment:
 
 ```bash
-occ component releaseline get hello next --namespace default
+riti component releaseline get hello next --namespace default
 ```
 
-Create or change a line by editing it in a file and applying it with `occ apply -f`. An update replaces the line's whole spec.
+Create or change a line by editing it in a file and applying it with `riti apply -f`. An update replaces the line's whole spec.
 
 Delete a line. This undeploys it from every environment and removes its releases and Workload. The component's other lines keep running.
 
 ```bash
-occ component releaseline delete hello next --namespace default
+riti component releaseline delete hello next --namespace default
 ```
 
 The API server serves these under `/api/v1/namespaces/default/components/hello/releaselines/{line}` with `GET`, `PUT` and `DELETE`, and creates a line with `POST` on the list path. `main` can be read but not created, changed or deleted. Reading a line needs `releaseline:view`, and creating, changing or deleting one needs `releaseline:create`, `releaseline:update` or `releaseline:delete`. The default `developer` and `platform-engineer` roles have all four.
@@ -104,12 +104,12 @@ dependencies:
         address: HELLO_URL
 ```
 
-`occ remote` follows the same rule, so a workload running on your machine reaches the line its dependency names. When you also run a line of `hello` locally, `occ remote` wires the dependency to it, and `--local hello@next=127.0.0.1:9092` gives that line its own port.
+`riti remote` follows the same rule, so a workload running on your machine reaches the line its dependency names. When you also run a line of `hello` locally, `riti remote` wires the dependency to it, and `--local hello@next=127.0.0.1:9092` gives that line its own port.
 
 ## Promote a line
 
 ```bash
-occ component deploy hello --release-line next --to staging --namespace default --project default
+riti component deploy hello --release-line next --to staging --namespace default --project default
 ```
 
 This binds the release that `next` runs in the previous environment to staging, as `hello-next-4833a175-staging`. The other lines are not touched.
@@ -119,11 +119,11 @@ This binds the release that `next` runs in the previous environment to staging, 
 `--release` binds an earlier release of the line instead of promoting. A release reaches an environment only while the line runs it in the previous environment, so roll a line back in pipeline order, starting with the first environment:
 
 ```bash
-occ component deploy hello --release-line next --release <earlier release of the line> --namespace default --project default
+riti component deploy hello --release-line next --release <earlier release of the line> --namespace default --project default
 ```
 
 ```bash
-occ component deploy hello --release-line next --to staging --release <earlier release of the line> --namespace default --project default
+riti component deploy hello --release-line next --to staging --release <earlier release of the line> --namespace default --project default
 ```
 
 With `autoDeploy`, the line soon binds its latest release to the first environment again. To keep the rollback, set `autoDeploy: false` on the line and apply it before rolling back, and remove it once a fixed build is ready.
@@ -137,11 +137,11 @@ kubectl get componentreleases -n default --sort-by=.metadata.creationTimestamp -
 ## Logs and exec
 
 ```bash
-occ component logs hello --release-line next --namespace default --project default
+riti component logs hello --release-line next --namespace default --project default
 ```
 
 ```bash
-occ component exec hello --release-line next --namespace default --project default
+riti component exec hello --release-line next --namespace default --project default
 ```
 
 Without `--release-line`, `exec` runs in a pod of the main line and `logs` shows the main line's logs, as for a component without lines. The greeter logs each greeting and version request with its version, so each line's logs show which build served it. `logs --all-release-lines` shows the logs of every line.
@@ -151,17 +151,17 @@ Without `--release-line`, `exec` runs in a pod of the main line and `logs` shows
 In a GitOps repository, keep each ReleaseLine and its Workload next to the component, and generate releases and bindings in file-system mode. `--all` and `--project` cover every line of each component:
 
 ```bash
-occ componentrelease generate --mode file-system --namespace default --all
+riti componentrelease generate --mode file-system --namespace default --all
 ```
 
 ```bash
-occ releasebinding generate --mode file-system --all --use-pipeline default --target-env development
+riti releasebinding generate --mode file-system --all --use-pipeline default --target-env development
 ```
 
 `--release-line` picks one line of `--component`, for example to promote `next` alone:
 
 ```bash
-occ releasebinding generate --mode file-system --project default --component hello --release-line next --use-pipeline default --target-env staging
+riti releasebinding generate --mode file-system --project default --component hello --release-line next --use-pipeline default --target-env staging
 ```
 
 A line's releases are named `hello-next-4833a175-<date>-<n>`. Its bindings are named `hello-next-4833a175-<environment>`, as the control plane names them. A component whose main line has no Workload is released through its lines only.

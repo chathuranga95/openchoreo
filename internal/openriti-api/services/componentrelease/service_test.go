@@ -540,7 +540,7 @@ func TestCreateComponentReleaseRejectsMismatchedSnapshot(t *testing.T) {
 	})
 }
 
-// TestCreateComponentReleaseToleratesApiserverDefaults covers offline `occ componentrelease
+// TestCreateComponentReleaseToleratesApiserverDefaults covers offline `riti componentrelease
 // generate` output, which omits API-server defaults (here targetPlane) that the live type carries.
 func TestCreateComponentReleaseToleratesApiserverDefaults(t *testing.T) {
 	ctx := context.Background()

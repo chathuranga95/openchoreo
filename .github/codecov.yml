@@ -27,7 +27,7 @@ ignore:
   - "test"                                                     # Test helpers and utilities
   - "internal/openriti-api/services/testutil"
   - "internal/controller/testutils"
-  - "internal/occ/testutil"                                    # CLI test helpers
+  - "internal/riti/testutil"                                    # CLI test helpers
   # Copied from upstream open-source projects
   - "internal/dataplane/kubernetes/types/argoproj.io"          # Copied from Argo project
   - "internal/dataplane/kubernetes/types/cilium.io"            # Copied from Cilium project

@@ -50,7 +50,7 @@ Options:
   --with-observability     Also install the observability plane (OpenSearch logs/traces + metrics)
                            and enable audit logs
   --without-portal         Exclude the bundled Backstage developer portal. The platform is
-                           then driven through the occ CLI, the API, or your own portal.
+                           then driven through the riti CLI, the API, or your own portal.
                            Needs OpenRiti 1.4.0 or later.
   --with-portal            Include the bundled Backstage portal (default)
   --version VER            OpenRiti version to install, e.g. 1.1.1 or latest-dev
@@ -630,7 +630,7 @@ warn_unpinned_modules() {
 print_summary() {
     step "OpenRiti installation complete"
     # The default users are seeded by ThunderID whether or not the portal is
-    # installed: they also back `occ login` and the MCP clients.
+    # installed: they also back `riti login` and the MCP clients.
     if [[ "$WITH_PORTAL" == "true" ]]; then
         info "Console:  http://openriti.localhost:8080"
     else

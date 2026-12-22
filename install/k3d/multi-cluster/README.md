@@ -254,7 +254,7 @@ kubectl --context k3d-openriti-dp wait -n openriti-data-plane \
   --for=condition=available --timeout=300s deployment --all
 ```
 
-Local development tunnels (`occ remote`) need no extra steps — the k3d values files already enable the remote-connect SNI router on NodePort 30443 (`values-dp.yaml`, mapped to the host in `config-dp.yaml`) and `remoteConnect` on the control plane (`values-cp.yaml`, with `authorizeUrl` pointed at `api.openriti.localhost` so the remote-agent can reach the control plane from this cluster). See [samples/local-development](../../../samples/local-development/README.md).
+Local development tunnels (`riti remote`) need no extra steps — the k3d values files already enable the remote-connect SNI router on NodePort 30443 (`values-dp.yaml`, mapped to the host in `config-dp.yaml`) and `remoteConnect` on the control plane (`values-cp.yaml`, with `authorizeUrl` pointed at `api.openriti.localhost` so the remote-agent can reach the control plane from this cluster). See [samples/local-development](../../../samples/local-development/README.md).
 
 ### Register Data Plane
 

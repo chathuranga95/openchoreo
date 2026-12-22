@@ -223,7 +223,7 @@ helm upgrade --install openriti-data-plane install/helm/openriti-data-plane \
   --values install/k3d/single-cluster/values-dp.yaml
 ```
 
-### Local Development Tunnels (`occ remote`)
+### Local Development Tunnels (`riti remote`)
 
 Enabled by the k3d values files: the remote-connect SNI router on NodePort 30443 (`values-dp.yaml`), mapped to the host in `config.yaml`, and `remoteConnect` on the control plane (`values-cp.yaml`). Both are off in the charts by default.
 
